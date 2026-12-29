@@ -50,7 +50,7 @@ Visitors still need HTTPS from that other server.
 
 ## Automatic deployment
 
-Every push to `main` runs the tests, builds the Docker image and publishes it to `ghcr.io/tajreee/irit`. Once your server is connected, it is updated too. If a test fails, nothing is published.
+Every push to `main` runs the tests, builds the Docker image and publishes it to `ghcr.io/tajreee/irit`. Then it updates the server. If a test fails, nothing is published.
 
 To connect a server that has Docker with the Compose plugin:
 
@@ -66,13 +66,13 @@ To connect a server that has Docker with the Compose plugin:
 
 3. In the GitHub repository, open Settings > Secrets and variables > Actions and add:
 
-   | Kind | Name | Value |
-   |---|---|---|
-   | Secret | `DEPLOY_KEY` | everything in the file `irit_deploy` |
-   | Variable | `DEPLOY_USER` | the server user |
-   | Variable | `DEPLOY_KNOWN_HOSTS` | the output of `ssh-keyscan your-server` |
-   | Variable | `DEPLOY_PORT` | only if SSH does not use port 22 |
-   | Variable | `DEPLOY_HOST` | the server's address. Add this one last, because it switches deployment on |
+   | Secret | Value |
+   |---|---|
+   | `DEPLOY_KEY` | everything in the file `irit_deploy` |
+   | `DEPLOY_USER` | the server user |
+   | `DEPLOY_KNOWN_HOSTS` | the output of `ssh-keyscan your-server`, or `ssh-keyscan -p PORT your-server` |
+   | `DEPLOY_PORT` | only if SSH does not use port 22 |
+   | `DEPLOY_HOST` | the server's address |
 
 4. In the Actions tab, open "Test and deploy" and choose "Run workflow".
 

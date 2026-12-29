@@ -78,10 +78,10 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
 
-  # Skipped until the server's address is set. See "Automatic deployment" in the README.
+  # Needs the DEPLOY_ secrets. See "Automatic deployment" in the README. Copies of this repository skip it.
   deploy:
     needs: image
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    if: github.ref == 'refs/heads/main' && github.repository == 'tajreee/irit'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
