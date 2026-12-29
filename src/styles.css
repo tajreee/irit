@@ -424,7 +424,7 @@ body:has([name='strength'][value='smallest']:checked) { --kept: 0.36; }
 .spread { display: grid; grid-template-columns: minmax(0, 1fr) 148px minmax(0, 1fr); gap: 12px; min-height: 0; }
 .spread section { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 12px; justify-items: center; min-height: 0; }
 .paper { container-type: size; display: grid; place-items: safe center; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
-.zoom { --fit: min(100cqh - 2px, (100cqw - 2px) / var(--ratio)); height: var(--fit); aspect-ratio: var(--ratio); padding: 0; background: #fff; border: 0; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
+.zoom { --fit: min(100cqh - 2px, (100cqw - 2px) / var(--ratio)); height: var(--fit); aspect-ratio: var(--ratio); padding: 0; background: #fff; border: 1px solid light-dark(#b9c1ce, #59616d); border-radius: 4px; cursor: zoom-in; }
 /* The picture is swapped for a sharper one, and a touch that started on it would be lost. */
 .zoom canvas { display: block; width: 100%; height: 100%; border-radius: 4px; pointer-events: none; }
 .viewer .zoomed .paper, .viewer .zoomed .paper * { touch-action: auto; }
@@ -560,6 +560,40 @@ aside.settings { position: sticky; top: 24px; }
   .drop-page { opacity: 1; }
 }
 
+/* Too narrow for two pages side by side: they follow each other, and you scroll from one into the next.
+   The first is sized so the top of the second always shows. The buttons stay at the bottom. */
+@media (max-width: 1000px) {
+  .viewer { width: 100vw; height: 100dvh; padding: 12px 16px 16px; border-radius: 0; }
+  .viewer[open] { grid-template: auto minmax(0, 1fr) / 1fr 1fr; gap: 12px; }
+  .viewer header { padding: 0; }
+  .viewer header p { display: none; }
+  .spread { grid-column: 1 / -1; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; container-type: size; }
+  .spread section { flex: none; grid-template-rows: auto; }
+  .paper { container-type: inline-size; height: auto; }
+  .zoomed .paper { height: calc(100cqh - 160px); }
+  .zoom { --fit: min(max(100cqh - 236px, 340px), (100cqw - 2px) / var(--ratio)); }
+  .join { order: 1; position: sticky; bottom: 0; grid-template-columns: 1fr 1fr; padding-top: 12px; background: var(--surface); }
+  .join::before { display: none; }
+  .join .button:only-child, .join .button:has(+ [hidden]) { grid-column: 1 / -1; }
+  .turn { grid-row: 3; justify-self: start; }
+  #preview-next { justify-self: end; }
+}
+
+/* A phone held sideways: side by side fits, but the pages need the full width and scroll down. */
+@media (max-height: 560px) {
+  .viewer { width: 100vw; height: 100dvh; padding: 8px 12px; border-radius: 0; }
+  .viewer[open] { grid-template: auto minmax(0, 1fr) / 40px minmax(0, 1fr) 40px; gap: 8px; }
+  .turn { grid-row: auto; justify-self: center; width: 40px; height: 40px; }
+  #preview-next { justify-self: center; }
+  .spread { grid-column: auto; display: grid; grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1fr); align-items: start; overflow-y: auto; overscroll-behavior: contain; container-type: size; }
+  .spread section { grid-template-rows: auto; }
+  .paper { container-type: inline-size; height: auto; }
+  .zoomed .paper { height: calc(100cqh - 8px); }
+  .zoom { --fit: (100cqw - 2px) / var(--ratio); }
+  .join { order: 0; position: sticky; top: 0; bottom: auto; grid-template-columns: 1fr; align-content: center; height: 100cqh; padding: 0; }
+  .join::before { display: block; bottom: 0; }
+}
+
 @media (max-width: 1100px) {
   .long { display: none; }
   .short { display: inline; }
@@ -592,20 +626,6 @@ aside.settings { position: sticky; top: 24px; }
   .cut .sheet u { height: 3px; }
   .knob { scale: 0.7; }
   .editor { padding-inline: 12px; }
-  /* One page, and the top of the next one below it. */
-  .viewer { width: 100vw; height: 100dvh; padding: 12px 16px 16px; border-radius: 0; }
-  .viewer[open] { grid-template: auto minmax(0, 1fr) / 1fr 1fr; gap: 12px; }
-  .viewer header { padding: 0; }
-  .viewer header p { display: none; }
-  .spread { grid-column: 1 / -1; grid-template: minmax(0, 1fr) 118px auto / minmax(0, 1fr); }
-  .turn { grid-row: 3; justify-self: start; }
-  #preview-next { justify-self: end; }
-  .spread #preview-right { grid-row: 2; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }
-  #preview-right .take-out { display: none; }
-  #preview-right .paper { overflow: hidden; place-items: start center; container-type: inline-size; }
-  #preview-right .zoom { height: auto; width: 86cqw; pointer-events: none; }
-  .join { grid-row: 3; grid-template-columns: 1fr 1fr; }
-  .join::before { display: none; }
   .editor .list-top h2 { width: 100%; }
   aside.settings { position: static; }
   #edit-save { position: fixed; inset: auto 16px 16px; z-index: 1; box-shadow: 0 0 0 6px var(--page), 0 10px 30px rgb(15 30 60 / 0.25); }

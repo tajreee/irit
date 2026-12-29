@@ -47,3 +47,26 @@ test('progress and results come into view after pressing Compress at the bottom'
   await expect(page.locator('#total')).toHaveText(/You saved/, { timeout: 60_000 });
   await expect(page.locator('#download-all')).toBeInViewport({ ratio: 1 });
 });
+
+for (const [name, width, height] of [['phone', 390, 844], ['small phone', 360, 640], ['phone held sideways', 844, 390], ['tablet', 820, 1180]] as const) {
+  test(`${name}: both pages can be read to the end, with the buttons in reach`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    const { buffer } = await photo(page, 'x', 'image/jpeg', 600, 400);
+    await page.locator('.modes label', { hasText: 'Edit' }).tap();
+    await page.locator('#picker').setInputFiles(pdf('a.pdf', buffer, 4));
+    await page.getByRole('button', { name: 'See page 2 large' }).tap({ timeout: 30_000 });
+    const area = page.locator('.spread');
+    // How far the page reaches below the visible area.
+    const below = () => page.evaluate(() => document.querySelector('#preview-right .zoom')!.getBoundingClientRect().bottom - document.querySelector('.spread')!.getBoundingClientRect().bottom);
+    await expect.poll(below).toBeGreaterThan(0);
+    // Drawn for the size it ends up at, so it is sharp.
+    const sharpness = () => page.locator('#preview-right canvas').evaluate((canvas: HTMLCanvasElement) => canvas.height / (canvas.getBoundingClientRect().height * devicePixelRatio));
+    await expect.poll(sharpness).toBeGreaterThan(0.98);
+    await area.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await below()).toBeLessThanOrEqual(0);
+    for (const button of ['#preview-add', '#preview-split', '#preview-next', '#preview-close']) await page.locator(button).tap({ trial: true });
+    await page.locator('#preview-next').tap();
+    expect(await area.evaluate((element) => element.scrollTop)).toBe(0);
+  });
+}

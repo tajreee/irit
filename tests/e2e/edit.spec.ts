@@ -221,7 +221,9 @@ test('the preview fits a phone', async ({ page }) => {
   await open(page, book('a.pdf', 'Page'), 6);
   await page.getByRole('button', { name: 'See page 2 large' }).click();
   await expect(page.locator('#preview-title')).toHaveText('Pages 2 and 3 of 6');
-  for (const part of ['#preview-left .paper', '#preview-right .paper', '#preview-split', '#preview-next', '#preview-close']) await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
+  // The next page shows its top below the first one.
+  await expect(page.locator('#preview-right .paper')).toBeInViewport();
+  for (const part of ['#preview-left .paper', '#preview-split', '#preview-next', '#preview-close']) await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
   await page.locator('#preview-next').click();
   await expect(page.locator('#preview-title')).toHaveText('Pages 3 and 4 of 6');
 });

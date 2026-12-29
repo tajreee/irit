@@ -333,6 +333,7 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     at = index;
     preview.showModal();
     renderPreview();
+    toTop();
   }
 
   function turn(by: number) {
@@ -340,7 +341,11 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     if (next < 0 || next >= pages.length) return;
     at = next;
     renderPreview();
+    toTop();
   }
+
+  /** On small screens the two pages scroll, and each new pair starts at the top. */
+  const toTop = () => preview.querySelector('.spread')!.scrollTo(0, 0);
 
   function renderPreview() {
     at = Math.min(at, pages.length - 1);
@@ -407,6 +412,15 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     }
   }
 
+  /** A page can change size after it is drawn: when zooming, or when a phone is turned. */
+  const resized = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const side = target.closest('section')!;
+      const page = pages.find(({ key }) => String(key) === side.dataset.key);
+      if (page) void sharpen(side, page);
+    }
+  });
+
   for (const side of sides) {
     side.append($<HTMLTemplateElement>('side').content.cloneNode(true));
     const paper = side.querySelector<HTMLElement>('.paper')!;
@@ -419,9 +433,8 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
       button.ariaPressed = String(zoomed);
       const large = button.getBoundingClientRect();
       paper.scrollTo(x * large.width - paper.clientWidth / 2, y * large.height - paper.clientHeight / 2);
-      const page = pages.find(({ key }) => String(key) === side.dataset.key);
-      if (page) void sharpen(side, page);
     };
+    resized.observe(button);
   }
 
   $('preview-back').onclick = () => turn(-1);
