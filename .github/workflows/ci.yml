@@ -56,27 +56,25 @@ jobs:
           persist-credentials: false
       - id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - run: docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-        env:
-          IMAGE: ${{ steps.name.outputs.image }}
+      - run: docker buildx create --use
+      - run: docker buildx build --load -t irit .
       - name: The page loads and uploads are refused
-        env:
-          IMAGE: ${{ steps.name.outputs.image }}
         run: |
-          docker run -d --name irit -p 8080:80 "$IMAGE:$GITHUB_SHA"
+          docker run -d --name irit -p 8080:80 irit
           curl -sSf --retry 15 --retry-all-errors --retry-delay 1 -D headers.txt -o page.html http://localhost:8080/
           grep -q '<title>Irit' page.html
           grep -qi '^content-security-policy:' headers.txt
           test "$(curl -s -o /dev/null -w '%{http_code}' -d data http://localhost:8080/)" = 405
-      - name: Publish
+      - name: Publish for Intel, AMD and ARM servers
         if: github.ref == 'refs/heads/main'
         env:
           IMAGE: ${{ steps.name.outputs.image }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:latest"
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
 
   # Needs the DEPLOY_ secrets. See "Automatic deployment" in the README. Copies of this repository skip it.
   deploy:
