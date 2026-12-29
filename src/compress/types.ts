@@ -30,9 +30,11 @@ export interface ZipEntry {
 }
 export type Request =
   | { type: 'compress'; file: File; settings: Settings }
-  | { type: 'zip'; entries: ZipEntry[]; level: ZipLevel };
+  | { type: 'zip'; entries: ZipEntry[]; level: ZipLevel }
+  | { type: 'preview'; file: File };
 export type ZipLevel = 0 | 1 | 6 | 9;
 export type Reply =
   | { type: 'progress'; fraction: number }
   | { type: 'done'; output: Output }
+  | { type: 'preview'; picture: ImageBitmap; meta?: string }
   | { type: 'failed'; code: FailureCode };

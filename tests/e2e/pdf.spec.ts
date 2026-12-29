@@ -28,6 +28,23 @@ test('a scanned PDF shrinks and keeps its pages, text and picture', async ({ pag
   await expect(row(page, 'scan.pdf').locator('.meta')).toHaveText('PDF, 3 pages');
 });
 
+test('files show a preview of themselves, and a locked one keeps its icon', async ({ page }) => {
+  const picture = await photo(page, 'photo.jpg', 'image/jpeg', 800, 600);
+  await add(page, picture, pdf('scan.pdf', picture.buffer, 3), pdf('locked.pdf', picture.buffer, 1, 'encrypt=aes-256,user-password=a,owner-password=b'), pdf('last.pdf', picture.buffer, 1));
+  for (const name of ['photo.jpg', 'scan.pdf', 'last.pdf']) await expect(row(page, name).locator('canvas')).toBeVisible();
+  await expect(row(page, 'scan.pdf').locator('.meta')).toHaveText('PDF, 3 pages');
+  await expect(row(page, 'locked.pdf').locator('.tile svg')).toBeVisible();
+  // The preview shows the real first page: the picture's red corner, below a white margin.
+  const [margin, corner] = await row(page, 'scan.pdf').locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
+    copy.drawImage(canvas, 0, 0);
+    return [[canvas.width / 2, 4], [6, 18]].map(([x, y]) => [...copy.getImageData(x, y, 1, 1).data]);
+  });
+  expect(Math.min(...margin)).toBeGreaterThan(240);
+  expect(corner[0]).toBeGreaterThan(200);
+  expect(corner[1]).toBeLessThan(80);
+});
+
 test('a PDF meets a size limit', async ({ page }) => {
   await add(page, pdf('scan.pdf', (await photo(page, 'x', 'image/jpeg', 2400, 1800)).buffer));
   await page.getByText('Other', { exact: true }).click();

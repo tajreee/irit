@@ -29,27 +29,38 @@
         </ol>
 
         <section class="drop" id="drop" aria-label="Add files">
-          <div class="kinds" aria-hidden="true">
-            <span class="tile" data-icon="pdf"></span><span class="tile" data-icon="image"></span><span class="tile" data-icon="folder"></span>
+          <div class="pitch">
+            <h2 id="drop-title"></h2>
+            <p id="drop-hint"></p>
           </div>
-          <h2 id="drop-title"></h2>
-          <p id="drop-hint"></p>
           <div class="buttons">
             <button type="button" class="button primary" id="choose">Choose files</button>
             <button type="button" class="button" id="choose-folder" hidden>Choose folder</button>
+            <span class="types" id="types"></span>
+          </div>
+          <div class="art" aria-hidden="true" data-for="compress">
+            <span class="before">Before</span>
+            <span class="middle"></span>
+            <span class="sheet after"><i></i><b>After</b><u></u><u></u><u></u></span>
+          </div>
+          <div class="art pack" aria-hidden="true" data-for="zip">
+            <span class="before">One ZIP</span>
+            <span class="sheet"><b>Report</b><u></u><u></u><u></u></span>
+            <span class="sheet"><i></i><b>Photo</b></span>
+            <span class="sheet"><b>Table</b><s></s></span>
           </div>
         </section>
         <p class="message" id="message" role="alert" hidden></p>
 
-        <section class="card summary" id="summary" hidden>
-          <div class="summary-text">
-            <h2 id="total"></h2>
-            <p id="total-detail"></p>
-            <div class="bar" id="overall" hidden><i></i></div>
+        <section class="summary" id="summary" hidden>
+          <h2 id="total"></h2>
+          <div class="buttons">
+            <button type="button" class="button" id="stop">Stop</button>
+            <button type="button" class="button" id="restart">Start over</button>
+            <button type="button" class="button primary" id="download-all"></button>
           </div>
-          <button type="button" class="button" id="stop">Stop</button>
-          <button type="button" class="button" id="restart">Start over</button>
-          <button type="button" class="button primary" id="download-all"></button>
+          <div class="bar" id="overall"><i></i></div>
+          <p><b id="total-now"></b><span id="total-was"></span></p>
         </section>
 
         <section class="card list" id="list" hidden>
@@ -59,6 +70,25 @@
             <button type="button" class="button small" id="remove-all">Remove all</button>
           </div>
           <ul id="rows"></ul>
+        </section>
+
+        <section class="card expect" data-for="compress">
+          <h2>What to expect</h2>
+          <ul>
+            <li><span class="tile" data-icon="pdf"></span><b>Scanned documents</b><span class="well">Shrink the most, they are full of images</span></li>
+            <li><span class="tile" data-icon="image"></span><b>Phone photos</b><span class="well">Shrink a lot, location data is removed</span></li>
+            <li><span class="tile" data-icon="image"></span><b>Screenshots and graphics</b><span class="well">Shrink well, see-through parts are kept</span></li>
+            <li><span class="tile" data-icon="text"></span><b>Text-only PDFs</b><span>Barely shrink, they are already small</span></li>
+          </ul>
+        </section>
+        <section class="card expect" data-for="zip">
+          <h2>What to expect</h2>
+          <ul>
+            <li><span class="tile" data-icon="folder"></span><b>Folders</b><span class="well">Keep their structure inside the ZIP</span></li>
+            <li><span class="tile" data-icon="text"></span><b>Plain text, CSV and code</b><span class="well">Shrink a lot</span></li>
+            <li><span class="tile" data-icon="text"></span><b>Word and Excel files</b><span>Barely shrink, they are packed already</span></li>
+            <li><span class="tile" data-icon="image"></span><b>Photos, videos and PDFs</b><span>Barely shrink, but travel as one file</span></li>
+          </ul>
         </section>
       </div>
 
@@ -101,6 +131,10 @@
           </div>
         </div>
         <button type="submit" class="button primary big" id="go"></button>
+        <section class="safe">
+          <h2><span data-icon="lock"></span>Nothing is uploaded</h2>
+          <p>This page opens your files on this device. Close the tab and they are gone.</p>
+        </section>
       </form>
     </main>
 

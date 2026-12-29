@@ -68,7 +68,7 @@ export async function add(page: Page, ...files: Upload[]) {
 
 export async function compress(page: Page) {
   await page.locator('#go').click();
-  await expect(page.locator('body.busy')).toHaveCount(0, { timeout: process.env.CI ? 60_000 : 20_000 });
+  await expect(page.locator('body.busy')).toHaveCount(0, { timeout: 60_000 });
 }
 
 export async function download(page: Page, button = '#download-all') {

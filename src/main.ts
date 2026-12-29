@@ -66,7 +66,7 @@ function work(request: Request, progress: (fraction: number) => void): Promise<O
     current.onmessage = ({ data }: MessageEvent<Reply>) => {
       if (data.type === 'progress') progress(data.fraction);
       else if (data.type === 'done') resolve(data.output);
-      else {
+      else if (data.type === 'failed') {
         // After running out of memory the engine can't be trusted, so the next file gets a fresh one.
         if (data.code === 'too-large') dropWorker();
         reject(data.code);
@@ -79,6 +79,52 @@ function work(request: Request, progress: (fraction: number) => void): Promise<O
 function dropWorker() {
   worker?.terminate();
   worker = null;
+}
+
+// ---------- Previews ----------
+
+const PREVIEW_CAP = 100 * 1024 ** 2;
+const previews: Item[] = [];
+let artist: Worker | null = null;
+
+/** Previews get their own worker, so they never hold up the real work. It is closed as soon as they are done. */
+function drawNext() {
+  const item = previews.shift();
+  if (!item) {
+    artist?.terminate();
+    artist = null;
+    return;
+  }
+  if (!lists.compress.includes(item) && !lists.zip.includes(item)) return drawNext();
+  artist ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  artist.onerror = () => {
+    artist?.terminate();
+    artist = null;
+    drawNext();
+  };
+  artist.onmessage = ({ data }: MessageEvent<Reply>) => {
+    // Without a preview, for example for a locked PDF, the icon simply stays.
+    if (data.type === 'preview') {
+      const canvas = document.createElement('canvas');
+      canvas.width = data.picture.width;
+      canvas.height = data.picture.height;
+      canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(data.picture);
+      const tile = item.row.querySelector('.tile')!;
+      tile.classList.add('preview');
+      tile.replaceChildren(canvas);
+      if (data.meta && item.state !== 'done') {
+        item.meta = data.meta;
+        updateRow(item);
+      }
+    }
+    drawNext();
+  };
+  artist.postMessage({ type: 'preview', file: item.entries[0].file } satisfies Request);
+}
+
+function drawPreviews(items: Item[]) {
+  previews.push(...items.filter(({ icon, size }) => (icon === 'pdf' || icon === 'image') && size < PREVIEW_CAP));
+  if (!artist) drawNext();
 }
 
 // ---------- Settings ----------
@@ -146,6 +192,7 @@ function add(picks: Pick[]) {
   };
   if (list.length === items.length) morph(show);
   else show();
+  drawPreviews(items);
 }
 
 function skippedMessage(names: string[]) {
@@ -232,8 +279,9 @@ async function compress(items: Item[]) {
     // Whatever was stopped keeps its earlier result, if it had one.
     for (const item of items) if (item.state === 'waiting' || item.state === 'working') item.state = item.output ? 'done' : 'ready';
   });
-  const saved = totals().saved;
+  const { saved, before, after } = totals();
   if (!stopped) {
+    if (before) squeeze($('overall'), after / before);
     count($('total'), 0, saved, savedText);
     announce(savedText(saved));
   }
@@ -355,23 +403,30 @@ function render() {
   $('drop').hidden = busy || !showDrop;
   const target = mode === 'zip' ? 'files or folders' : 'PDFs or images';
   $('drop-title').textContent = `${touch ? 'Add' : 'Drop'} ${list.length ? 'more ' : ''}${target}${touch ? '' : ' here'}`;
-  $('drop-hint').textContent = mode === 'zip' ? 'Any type works, up to 2 GB in total.' : 'You can add several at once. PDF, JPG, PNG and WebP work.';
+  $('drop-hint').textContent = mode === 'zip' ? 'Everything you add ends up in one file that is easy to send.' : 'Add several at once, then choose how small they should be.';
+  $('types').textContent = mode === 'zip' ? 'Any type, up to 2 GB' : 'PDF, JPG, PNG, WebP';
   $('choose-folder').hidden = mode !== 'zip' || touch;
   picker.accept = mode === 'zip' ? '' : '.pdf,.jpg,.jpeg,.png,.webp';
 
   $('summary').hidden = !busy && !finished;
-  $('overall').hidden = !busy;
   $('stop').hidden = !busy;
   $('restart').hidden = busy;
   $('download-all').hidden = busy;
-  if (busy) $('total-detail').textContent = 'Keep this tab open until it finishes';
-  else if (mode === 'zip' && zipResult) {
+  if (busy) {
+    $('total-now').textContent = 'Keep this tab open until it finishes';
+    $('total-was').textContent = '';
+  } else if (mode === 'zip' && zipResult) {
     $('total').textContent = `${zipName($<HTMLInputElement>('zip-name').value)} is ready`;
-    $('total-detail').textContent = `${plural(fileCount(), 'file')}, ${formatSize(sum(list, (item) => item.size))} packed into ${formatSize(zipResult.blob.size)}`;
+    const size = sum(list, (item) => item.size);
+    $('total-now').textContent = `${formatSize(zipResult.blob.size)} now`;
+    $('total-was').textContent = `${plural(fileCount(), 'file')}, ${formatSize(size)} before`;
+    $('overall').style.setProperty('--share', String(Math.min(1, zipResult.blob.size / (size || 1))));
     $('download-all').textContent = 'Download ZIP';
   } else if (finished) {
     $('total').textContent = savedText(saved);
-    $('total-detail').textContent = `${plural(done.length, 'file')} went from ${formatSize(before)} to ${formatSize(after)}`;
+    $('total-now').textContent = `${formatSize(after)} now`;
+    $('total-was').textContent = `${plural(done.length, 'file')}, ${formatSize(before)} before`;
+    $('overall').style.setProperty('--share', String(after / (before || 1)));
     $('download-all').textContent = done.length === 1 ? 'Download' : 'Download all as ZIP';
   }
 
@@ -381,6 +436,11 @@ function render() {
   $('add-more').hidden = busy || showDrop;
   $('remove-all').hidden = busy || step === 3;
   list.forEach(updateRow);
+  // Before the work starts, bars compare the files with the largest one.
+  const largest = Math.max(1, ...list.map((item) => item.size));
+  for (const { row, state, size } of list) {
+    if (state === 'ready') row.querySelector<HTMLElement>('.bar')!.style.setProperty('--share', String(size / largest));
+  }
   // Putting a row back in place would restart its animations and drop keyboard focus, so only do it when the list changed.
   const rows = $('rows');
   if (rows.children.length !== list.length || list.some((item, i) => rows.children[i] !== item.row)) {

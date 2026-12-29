@@ -36,9 +36,28 @@ export async function compressPdf(file: File, { strength, limit }: Settings, pro
   return {
     blob,
     extension: 'pdf',
-    meta: `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`,
+    meta: describe(pages),
     notice: signed ? 'Its digital signature is no longer valid' : undefined,
   };
+}
+
+const describe = (pages: number) => `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`;
+
+/** Draws the first page at the given height. */
+export async function previewPdf(file: File, height: number): Promise<{ picture: ImageBitmap; meta: string }> {
+  const doc = open(new Uint8Array(await file.arrayBuffer()));
+  try {
+    const page = doc.loadPage(0);
+    const [, top, , bottom] = page.getBounds();
+    const scale = height / (bottom - top);
+    const pixmap = page.toPixmap([scale, 0, 0, scale, 0, 0], mupdf.ColorSpace.DeviceRGB, false, true);
+    const picture = await createImageBitmap(toImageData(pixmap)!);
+    pixmap.destroy();
+    page.destroy();
+    return { picture, meta: describe(doc.countPages()) };
+  } finally {
+    doc.destroy();
+  }
 }
 
 function open(source: Uint8Array): mupdf.PDFDocument {

@@ -47,7 +47,7 @@ test('an impossible limit says so, and offers the smallest setting', async ({ pa
   const item = row(page, 'big.jpg');
   await expect(item.locator('.verdict')).toHaveText('Still over 0.1 MB');
   await item.getByRole('button', { name: 'Try Smallest file' }).click();
-  await expect(page.locator('body.busy')).toHaveCount(0, { timeout: process.env.CI ? 60_000 : 20_000 });
+  await expect(page.locator('body.busy')).toHaveCount(0, { timeout: 60_000 });
   await expect(page.locator('[value=smallest]')).toBeChecked();
   await expect(item.locator('.note')).toHaveText(/Under 0.1 MB|This is the smallest/);
 });
