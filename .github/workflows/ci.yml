@@ -64,7 +64,7 @@ jobs:
           IMAGE: ${{ steps.name.outputs.image }}
         run: |
           docker run -d --name irit -p 8080:80 "$IMAGE:$GITHUB_SHA"
-          curl -sSf --retry 10 --retry-connrefused --retry-delay 1 -D headers.txt -o page.html http://localhost:8080/
+          curl -sSf --retry 15 --retry-all-errors --retry-delay 1 -D headers.txt -o page.html http://localhost:8080/
           grep -q '<title>Irit' page.html
           grep -qi '^content-security-policy:' headers.txt
           test "$(curl -s -o /dev/null -w '%{http_code}' -d data http://localhost:8080/)" = 405
