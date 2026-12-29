@@ -5,7 +5,7 @@ import type { Strength } from './compress/steps';
 import { createEditor } from './edit';
 import { readDrop, readFolder, single, type Pick } from './files';
 import { setIcon, type Icon } from './icons';
-import { count, enter, leave, morph, squeeze } from './motion';
+import { count, enter, leave, morph, reveal, squeeze } from './motion';
 import { formatSize, smallName, uniquePaths, zipName } from './names';
 
 type Mode = 'compress' | 'edit' | 'zip';
@@ -314,6 +314,8 @@ async function run(job: () => Promise<void>) {
   stopped = false;
   say('');
   render();
+  // On a phone the button sits far below the progress and the results.
+  reveal($('summary'));
   await job();
   busy = false;
   abort = null;

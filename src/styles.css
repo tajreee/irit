@@ -28,6 +28,8 @@
 ::selection { background: var(--accent); color: var(--on-accent); }
 :focus-visible, label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* A sideways swipe must never leave the page, because unsaved work would be lost. */
+html { overscroll-behavior-x: none; }
 body {
   margin: 0;
   min-height: 100dvh;
@@ -288,7 +290,7 @@ body:has([name='strength'][value='smallest']:checked) { --kept: 0.36; }
 
 /* ---------- Summary ---------- */
 
-.summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 24px; padding: 28px 32px 22px; view-transition-name: summary; }
+.summary { scroll-margin: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 24px; padding: 28px 32px 22px; view-transition-name: summary; }
 .summary h2 { font-size: 2.75rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .summary .bar, .summary p { grid-column: 1 / -1; }
 .summary p { display: flex; justify-content: space-between; gap: 16px; margin-top: -6px; }
@@ -366,7 +368,8 @@ body:has([name='strength'][value='smallest']:checked) { --kept: 0.36; }
 .editor[inert] { opacity: 0.6; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; background: var(--raised); border-radius: 12px; font-size: 0.9375rem; }
 .tools > span { flex: 1 1 100%; padding-top: 4px; }
-.tools > span span { display: inline-block; vertical-align: -4px; }
+.tools > span [data-icon] { display: inline-block; vertical-align: -4px; }
+.tools > span .finger { display: none; }
 .tools > span svg { width: 18px; height: 18px; }
 
 #pages { display: grid; grid-template-columns: repeat(auto-fill, 180px); gap: 20px 0; margin-top: 20px; }
@@ -406,6 +409,8 @@ body:has([name='strength'][value='smallest']:checked) { --kept: 0.36; }
 
 /* Two pages side by side, with the buttons exactly between them. */
 .viewer { width: min(1200px, calc(100vw - 48px)); max-width: none; height: min(860px, calc(100dvh - 48px)); max-height: none; padding: 20px; background: var(--surface); border: 0; border-radius: 20px; color: var(--text); overscroll-behavior: contain; }
+/* Sideways swipes turn pages here. Each part needs this, because a scrolling area does not take it over from its parent. */
+.viewer, .viewer * { touch-action: pan-y pinch-zoom; }
 .viewer[open] { display: grid; grid-template: auto minmax(0, 1fr) / 48px minmax(0, 1fr) 48px; gap: 16px; animation: rise 260ms var(--ease); }
 .viewer::backdrop { background: rgb(12 20 36 / 0.62); }
 .viewer header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding-left: 12px; }
@@ -418,9 +423,11 @@ body:has([name='strength'][value='smallest']:checked) { --kept: 0.36; }
 .turn:disabled { visibility: hidden; }
 .spread { display: grid; grid-template-columns: minmax(0, 1fr) 148px minmax(0, 1fr); gap: 12px; min-height: 0; }
 .spread section { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 12px; justify-items: center; min-height: 0; }
-.paper { container-type: size; display: grid; place-items: safe center; width: 100%; height: 100%; overflow: auto; }
+.paper { container-type: size; display: grid; place-items: safe center; width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .zoom { --fit: min(100cqh - 2px, (100cqw - 2px) / var(--ratio)); height: var(--fit); aspect-ratio: var(--ratio); padding: 0; background: #fff; border: 0; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
-.zoom canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
+/* The picture is swapped for a sharper one, and a touch that started on it would be lost. */
+.zoom canvas { display: block; width: 100%; height: 100%; border-radius: 4px; pointer-events: none; }
+.viewer .zoomed .paper, .viewer .zoomed .paper * { touch-action: auto; }
 .zoomed .zoom { height: calc(2.4 * var(--fit)); cursor: zoom-out; }
 .label { width: 100%; padding: 4px 12px; background: var(--part, var(--raised)); border-radius: 6px; font-size: 0.875rem; font-weight: 500; text-align: center; transition: background-color 260ms var(--ease); }
 [data-part] .label { color: #fff; }
@@ -548,6 +555,8 @@ aside.settings { position: sticky; top: 24px; }
 
 /* Without a mouse there is nothing to hover, so the bin is always there. */
 @media (hover: none) {
+  .tools > span .mouse { display: none; }
+  .tools > span .finger { display: inline; }
   .drop-page { opacity: 1; }
 }
 

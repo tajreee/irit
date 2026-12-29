@@ -7,6 +7,11 @@ export function morph(update: () => void) {
   document.startViewTransition(update);
 }
 
+/** Scrolls something into view, but only if it isn't already. */
+export function reveal(element: HTMLElement) {
+  element.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+}
+
 export function enter(element: HTMLElement, index: number) {
   if (calm.matches) return;
   element.animate(

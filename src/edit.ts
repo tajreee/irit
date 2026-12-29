@@ -1,6 +1,6 @@
 import type { EditReply, EditRequest, FailureCode, Output, PageRef, PageSize } from './compress/types';
 import { setIcon, type Icon } from './icons';
-import { enter, leave, morph } from './motion';
+import { enter, leave, morph, reveal } from './motion';
 import { cutEvery, partNames, removePage, toParts, type Cuts, type EditPage } from './parts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -165,7 +165,7 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     change({ pages: pages.toSpliced(at, 0, ...fresh), cuts: moved });
     refresh();
     fresh.forEach(({ key }, i) => enter(tiles.get(key)!, i));
-    if (!preview.open) tiles.get(fresh[0].key)!.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!preview.open) reveal(tiles.get(fresh[0].key)!);
     announce(`${plural(fresh.length, 'page')} added as page ${at + 1}`);
   }
 
