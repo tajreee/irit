@@ -88,8 +88,8 @@ jobs:
       contents: read
       packages: read
     env:
-      TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
-      PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+      PORT: ${{ secrets.DEPLOY_PORT || '22' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,7 +97,7 @@ jobs:
       - name: Prepare SSH
         env:
           KEY: ${{ secrets.DEPLOY_KEY }}
-          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           install -d -m 700 ~/.ssh
           (umask 077 && printf '%s\n' "$KEY" > ~/.ssh/id_deploy)
