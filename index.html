@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Make PDFs and images smaller, or bundle files into a ZIP, without uploading them." />
+    <meta name="description" content="Make PDFs and images smaller, split PDFs, add pages, or bundle files into a ZIP, without uploading them." />
     <title>Irit, make files smaller</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <script type="module" src="/src/main.ts"></script>
@@ -14,8 +14,9 @@
       <h1 class="wordmark">irit</h1>
       <fieldset class="segments modes">
         <legend class="hidden">What do you want to do?</legend>
-        <label><input type="radio" name="mode" value="compress" checked />Make files smaller</label>
-        <label><input type="radio" name="mode" value="zip" />Bundle into a ZIP</label>
+        <label><input type="radio" name="mode" value="compress" checked /><span class="long">Make files smaller</span><span class="short">Make smaller</span></label>
+        <label><input type="radio" name="mode" value="edit" /><span class="long">Edit PDF pages</span><span class="short">Edit pages</span></label>
+        <label><input type="radio" name="mode" value="zip" /><span class="long">Bundle into a ZIP</span><span class="short">Make a ZIP</span></label>
       </fieldset>
       <p class="privacy"><span data-icon="lock"></span>Your files stay on this device</p>
     </header>
@@ -23,7 +24,7 @@
     <main>
       <div class="work">
         <ol class="steps" id="steps">
-          <li><span class="dot"><i>1</i><span data-icon="check"></span></span>Add files</li>
+          <li><span class="dot"><i>1</i><span data-icon="check"></span></span><span id="step-one">Add files</span></li>
           <li><span class="dot"><i>2</i><span data-icon="check"></span></span><span id="step-two">Choose how small</span></li>
           <li><span class="dot"><i>3</i><span data-icon="check"></span></span>Download</li>
         </ol>
@@ -49,6 +50,11 @@
             <span class="sheet"><i></i><b>Photo</b></span>
             <span class="sheet"><b>Table</b><s></s></span>
           </div>
+          <div class="art cut" aria-hidden="true" data-for="edit">
+            <span class="sheet"></span><span class="sheet"></span><span class="sheet"><b></b><u></u><u></u><u></u><u></u></span>
+            <span class="sheet"></span><span class="sheet"><i></i><u></u><u></u></span>
+            <span class="knob" data-icon="scissors"></span>
+          </div>
         </section>
         <p class="message" id="message" role="alert" hidden></p>
 
@@ -72,6 +78,35 @@
           <ul id="rows"></ul>
         </section>
 
+        <p class="notice" id="signed" hidden>
+          <span data-icon="info"></span>
+          <span><b>This PDF is signed. The file you download here will not count as signed.</b> Your original stays signed and unchanged. Keep it if you need the signature as proof.</span>
+        </p>
+        <section class="card editor" id="editor" hidden>
+          <div class="list-top">
+            <h2 id="edit-name"></h2>
+            <button type="button" class="button small" id="edit-undo">Undo</button>
+            <button type="button" class="button small" id="edit-restart">Start over</button>
+          </div>
+          <div class="tools">
+            <span>Between pages, <span data-icon="plus" role="img" aria-label="plus"></span> adds and <span data-icon="scissors" role="img" aria-label="the scissors"></span> splits. Or use</span>
+            <button type="button" class="button small" id="add-first">Add at the start</button>
+            <button type="button" class="button small" id="cut-each">Split every page</button>
+            <button type="button" class="button small" id="cut-five">Split every 5</button>
+            <button type="button" class="button small" id="cut-none">Clear splits</button>
+          </div>
+          <ol id="pages"></ol>
+        </section>
+
+        <section class="card expect" data-for="edit">
+          <h2>Good to know before you start</h2>
+          <ul>
+            <li><span class="tile" data-icon="pdf"></span><b>Your original file never changes</b><span>You download a new PDF. The one on your device stays the same.</span></li>
+            <li><span class="tile" data-icon="lock"></span><b>Locked PDFs can't be opened here</b><span>If a PDF asks for a password, save a copy without it first, then add the copy.</span></li>
+            <li><span class="tile" data-icon="scissors"></span><b>Splitting drops links between parts</b><span>Bookmarks and links stay if their page is in the same part. The others are left out.</span></li>
+            <li><span class="tile" data-icon="info"></span><b>Signed PDFs lose their signature</b><span>The new file no longer counts as signed. Keep the original as proof.</span></li>
+          </ul>
+        </section>
         <section class="card expect" data-for="compress">
           <h2>What to expect</h2>
           <ul>
@@ -92,7 +127,24 @@
         </section>
       </div>
 
-      <form class="settings" id="settings">
+      <aside class="settings" data-for="edit">
+        <div class="card can" id="can">
+          <h2>What you can do</h2>
+          <ul>
+            <li><span class="tile" data-icon="scissors"></span><b>Split</b><span>Cut between any two pages and get each part as its own PDF</span></li>
+            <li><span class="tile" data-icon="plus"></span><b>Add</b><span>Put a blank page, a photo or pages from another PDF anywhere</span></li>
+            <li><span class="tile" data-icon="trash"></span><b>Remove</b><span>Take out pages you don't need. Undo brings them back</span></li>
+          </ul>
+        </div>
+        <div class="card result-files" id="result-files" hidden>
+          <h2 id="result-title"></h2>
+          <ul id="result-list"></ul>
+        </div>
+        <button type="button" class="button primary big" id="edit-save" hidden></button>
+        <section class="safe" id="edit-note"></section>
+      </aside>
+
+      <form class="settings" id="settings" data-for="compress zip">
         <div class="card">
           <fieldset class="choices">
             <legend>How small?</legend>
@@ -140,9 +192,29 @@
 
     <footer><a href="/source.zip" download>Source code</a><a href="/licenses.txt">Licenses</a></footer>
 
+    <div class="menu" id="add-menu" popover>
+      <h2 id="add-title"></h2>
+      <button type="button" id="add-blank"><b>Blank page</b><span id="add-size"></span></button>
+      <button type="button" id="add-pdf"><b>Pages from another PDF</b><span>All its pages go in. Remove the ones you don't need</span></button>
+      <button type="button" id="add-photo"><b>Photo or image</b><span>JPG, PNG or WebP. Fitted on a page, never cropped</span></button>
+    </div>
+
     <input type="file" id="picker" multiple hidden />
+    <input type="file" id="insert-picker" multiple hidden />
     <input type="file" id="folder-picker" webkitdirectory hidden />
     <p class="hidden" id="live" role="status"></p>
+
+    <template id="page">
+      <li class="page">
+        <div class="sheet-box"><button type="button" class="drop-page" data-icon="trash"></button></div>
+        <span class="number"></span>
+        <div class="between">
+          <button type="button" class="insert" data-icon="plus"></button>
+          <button type="button" class="snip" data-icon="scissors"></button>
+        </div>
+        <span class="strip"></span>
+      </li>
+    </template>
 
     <template id="row">
       <li class="row">

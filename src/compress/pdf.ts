@@ -36,12 +36,12 @@ export async function compressPdf(file: File, { strength, limit }: Settings, pro
   return {
     blob,
     extension: 'pdf',
-    meta: describe(pages),
+    meta: describePages(pages),
     notice: signed ? 'Its digital signature is no longer valid' : undefined,
   };
 }
 
-const describe = (pages: number) => `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`;
+export const describePages = (pages: number) => `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`;
 
 /** Draws the first page at the given height. */
 export async function previewPdf(file: File, height: number): Promise<{ picture: ImageBitmap; meta: string }> {
@@ -54,13 +54,13 @@ export async function previewPdf(file: File, height: number): Promise<{ picture:
     const picture = await createImageBitmap(toImageData(pixmap)!);
     pixmap.destroy();
     page.destroy();
-    return { picture, meta: describe(doc.countPages()) };
+    return { picture, meta: describePages(doc.countPages()) };
   } finally {
     doc.destroy();
   }
 }
 
-function open(source: Uint8Array): mupdf.PDFDocument {
+export function open(source: Uint8Array): mupdf.PDFDocument {
   let doc: mupdf.PDFDocument | null;
   try {
     doc = mupdf.Document.openDocument(source, 'application/pdf').asPDF();
@@ -76,7 +76,7 @@ function open(source: Uint8Array): mupdf.PDFDocument {
   return doc;
 }
 
-function isSigned(doc: mupdf.PDFDocument): boolean {
+export function isSigned(doc: mupdf.PDFDocument): boolean {
   const flags = doc.getTrailer().get('Root', 'AcroForm', 'SigFlags');
   return flags.isNumber() && (flags.asNumber() & 1) === 1;
 }
@@ -160,7 +160,7 @@ async function shrinkImage(doc: mupdf.PDFDocument, object: mupdf.PDFObject, qual
   if (object.get('ColorSpace').isNull()) object.put('ColorSpace', doc.newName(gray ? 'DeviceGray' : 'DeviceRGB'));
 }
 
-function toImageData(pixmap: mupdf.Pixmap): ImageData | null {
+export function toImageData(pixmap: mupdf.Pixmap): ImageData | null {
   const width = pixmap.getWidth();
   const height = pixmap.getHeight();
   const stride = pixmap.getStride();

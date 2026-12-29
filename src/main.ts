@@ -2,12 +2,13 @@ import '@fontsource-variable/geist/index.css';
 import './styles.css';
 import type { FailureCode, Output, Reply, Request, Settings, ZipEntry, ZipLevel } from './compress/types';
 import type { Strength } from './compress/steps';
+import { createEditor } from './edit';
 import { readDrop, readFolder, single, type Pick } from './files';
 import { setIcon, type Icon } from './icons';
 import { count, enter, leave, morph, squeeze } from './motion';
 import { formatSize, smallName, uniquePaths, zipName } from './names';
 
-type Mode = 'compress' | 'zip';
+type Mode = 'compress' | 'edit' | 'zip';
 type State = 'ready' | 'waiting' | 'working' | 'done' | 'failed';
 interface Item {
   name: string;
@@ -43,7 +44,7 @@ const folderPicker = $<HTMLInputElement>('folder-picker');
 const touch = matchMedia('(hover: none)').matches;
 
 let mode: Mode = 'compress';
-const lists: Record<Mode, Item[]> = { compress: [], zip: [] };
+const lists: Record<Exclude<Mode, 'edit'>, Item[]> = { compress: [], zip: [] };
 let zipResult: Output | null = null;
 let busy = false;
 let stopped = false;
@@ -158,6 +159,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sum = (items: Item[], size: (item: Item) => number) => items.reduce((total, item) => total + size(item), 0);
 
 function add(picks: Pick[]) {
+  if (mode === 'edit') return void editor.take(picks.flatMap((pick) => pick.entries.map((entry) => entry.file)));
   if (busy) return say('Wait until this finishes, then add more files.');
   const list = lists[mode];
   let skipped: string[] = [];
@@ -232,6 +234,7 @@ function createItem(pick: Pick): Item {
 }
 
 function remove(item: Item) {
+  if (mode === 'edit') return;
   const list = lists[mode];
   list.splice(list.indexOf(item), 1);
   if (mode === 'zip') zipResult = null;
@@ -240,6 +243,7 @@ function remove(item: Item) {
 }
 
 function clear() {
+  if (mode === 'edit') return;
   lists[mode] = [];
   if (mode === 'zip') zipResult = null;
   say('');
@@ -373,6 +377,14 @@ function setOverall(fraction: number, title: string) {
 }
 
 function render() {
+  document.body.dataset.mode = mode;
+  document.querySelectorAll<HTMLElement>('[data-for]').forEach((element) => (element.hidden = !element.dataset.for!.split(' ').includes(mode)));
+  $('step-one').textContent = mode === 'edit' ? 'Add a PDF' : 'Add files';
+  picker.multiple = mode !== 'edit';
+  picker.accept = mode === 'zip' ? '' : mode === 'edit' ? '.pdf' : '.pdf,.jpg,.jpeg,.png,.webp';
+  if (mode === 'edit') return renderEditor();
+  $('editor').hidden = $('signed').hidden = true;
+
   const list = lists[mode];
   const words = WORDS[mode];
   const { done, before, after, saved } = totals();
@@ -380,24 +392,18 @@ function render() {
   const finished = mode === 'zip' ? zipResult !== null : done.length > 0;
   const step = !list.length ? 1 : finished && !busy && (mode === 'zip' || !pending.length) ? 3 : 2;
 
-  document.body.dataset.mode = mode;
   document.body.classList.toggle('empty', !list.length);
   document.body.classList.toggle('busy', busy);
   form.inert = busy;
   document.querySelector<HTMLFieldSetElement>('.modes')!.disabled = busy;
 
-  [...$('steps').children].forEach((element, i) => {
-    element.classList.toggle('past', i + 1 < step);
-    if (i + 1 === step) element.setAttribute('aria-current', 'step');
-    else element.removeAttribute('aria-current');
-  });
+  showStep(step);
   $('step-two').textContent = words.step;
   $('best-name').textContent = words.best;
   $('best-hint').textContent = words.bestHint;
   $('balanced-hint').textContent = words.balanced;
   $('smallest-name').textContent = words.smallest;
   $('smallest-hint').textContent = words.smallestHint;
-  document.querySelectorAll<HTMLElement>('[data-for]').forEach((element) => (element.hidden = element.dataset.for !== mode));
 
   const showDrop = !list.length || step === 2;
   $('drop').hidden = busy || !showDrop;
@@ -406,7 +412,7 @@ function render() {
   $('drop-hint').textContent = mode === 'zip' ? 'Everything you add ends up in one file that is easy to send.' : 'Add several at once, then choose how small they should be.';
   $('types').textContent = mode === 'zip' ? 'Any type, up to 2 GB' : 'PDF, JPG, PNG, WebP';
   $('choose-folder').hidden = mode !== 'zip' || touch;
-  picker.accept = mode === 'zip' ? '' : '.pdf,.jpg,.jpeg,.png,.webp';
+  $('choose').textContent = 'Choose files';
 
   $('summary').hidden = !busy && !finished;
   $('stop').hidden = !busy;
@@ -458,7 +464,29 @@ function render() {
   else go.textContent = again ? 'Compress again' : `Compress ${plural(pending.length || list.length, done.length ? 'new file' : 'file')}`;
 }
 
-const fileCount = () => sum(lists[mode], (item) => item.entries.length);
+function showStep(step: number) {
+  [...$('steps').children].forEach((element, i) => {
+    element.classList.toggle('past', i + 1 < step);
+    if (i + 1 === step) element.setAttribute('aria-current', 'step');
+    else element.removeAttribute('aria-current');
+  });
+}
+
+function renderEditor() {
+  const open = editor.isOpen();
+  document.body.classList.toggle('empty', !open);
+  showStep(editor.step());
+  $('step-two').textContent = 'Edit pages';
+  $('drop').hidden = open;
+  $('drop-title').textContent = `${touch ? 'Choose' : 'Drop'} a PDF to edit its pages`;
+  $('drop-hint').textContent = "Split it into parts, add pages between others, or remove the ones you don't need.";
+  $('types').textContent = 'One PDF at a time';
+  $('choose').textContent = 'Choose a PDF';
+  $('choose-folder').hidden = $('summary').hidden = $('list').hidden = true;
+  editor.render();
+}
+
+const fileCount = () => sum(mode === 'edit' ? [] : lists[mode], (item) => item.entries.length);
 
 function updateRow(item: Item) {
   const { row, state, output, size, used } = item;
@@ -487,6 +515,8 @@ function updateRow(item: Item) {
 
 const formatLimit = (bytes: number) => `${Number((bytes / 1_000_000).toFixed(1))} MB`;
 
+const editor = createEditor({ say, announce, save, refresh: () => render() });
+
 // ---------- Events ----------
 
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach((element) => setIcon(element, element.dataset.icon as Icon));
@@ -513,7 +543,7 @@ $('download-all').onclick = () => void downloadAll();
 
 form.onsubmit = (event) => {
   event.preventDefault();
-  if (busy || !lists[mode].length) return;
+  if (busy || mode === 'edit' || !lists[mode].length) return;
   if (mode === 'zip') return void makeZip();
   const pending = lists.compress.filter((item) => item.state === 'ready');
   void compress(pending.length ? pending : [...lists.compress]);

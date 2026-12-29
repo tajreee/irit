@@ -2,7 +2,7 @@
 
 [![Test and deploy](https://github.com/tajreee/irit/actions/workflows/ci.yml/badge.svg)](https://github.com/tajreee/irit/actions/workflows/ci.yml)
 
-Makes PDFs and images smaller, and bundles files into a ZIP. Everything runs inside your browser: the server only hands out the page, so your files are never uploaded or stored.
+Makes PDFs and images smaller, splits PDFs, adds or removes their pages, and bundles files into a ZIP. Everything runs inside your browser: the server only hands out the page, so your files are never uploaded or stored.
 
 *Irit* is Indonesian for thrifty.
 
@@ -81,7 +81,10 @@ To connect a server that has Docker with the Compose plugin:
 - Results exist only in the open tab. Closing or reloading it removes them, so download first.
 - Text-only PDFs barely shrink. Scanned ones shrink the most.
 - Black-and-white scans and print (CMYK) images inside PDFs are left as they are.
-- Compressing a signed PDF makes its digital signature invalid. Irit tells you when that happens.
+- Compressing or editing a signed PDF makes its digital signature invalid. Irit tells you when that happens.
+- Splitting a PDF keeps bookmarks and links whose page is in the same part. The others are left out.
+- Pages added from another PDF keep comments and filled-in forms visible, but no longer editable. That PDF's bookmarks and links are not copied.
+- PDFs with a password can't be opened. Save a copy without it first.
 - Photo details such as location are removed from images.
 - One ZIP can hold up to 2 GB.
 

@@ -31,7 +31,25 @@ export interface ZipEntry {
 export type Request =
   | { type: 'compress'; file: File; settings: Settings }
   | { type: 'zip'; entries: ZipEntry[]; level: ZipLevel }
-  | { type: 'preview'; file: File };
+  | { type: 'preview'; file: File }
+  | EditRequest;
+
+export interface PageRef {
+  source: number;
+  index: number;
+}
+export interface PageSize {
+  width: number;
+  height: number;
+}
+/** What the page editor asks for. The answer carries the same ticket. */
+export type EditRequest = { ticket: number } & (
+  | { type: 'open'; id: number; file: File }
+  | { type: 'new-page'; id: number; size: PageSize; file?: File }
+  | { type: 'draw'; page: PageRef; height: number }
+  | { type: 'save'; parts: PageRef[][]; names: string[] }
+);
+export type EditReply = { ticket: number } & ({ value: unknown } | { code: FailureCode } | { done: number });
 export type ZipLevel = 0 | 1 | 6 | 9;
 export type Reply =
   | { type: 'progress'; fraction: number }
