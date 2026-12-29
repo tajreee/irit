@@ -1,0 +1,58 @@
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+/** Morphs between two screens, such as the big drop area turning into the slim bar. */
+export function morph(update: () => void) {
+  if (calm.matches || !document.startViewTransition) return update();
+  document.startViewTransition(update);
+}
+
+export function enter(element: HTMLElement, index: number) {
+  if (calm.matches) return;
+  element.animate(
+    { opacity: [0, 1], transform: ['translateY(10px)', 'none'] },
+    { duration: 320, delay: Math.min(index, 6) * 45, easing: EASE, fill: 'backwards' },
+  );
+}
+
+/** Fades a row out, then lets the rows below glide up into the gap. */
+export async function leave(element: HTMLElement, removed: () => void) {
+  if (calm.matches) {
+    element.remove();
+    return removed();
+  }
+  element.inert = true;
+  await element.animate({ opacity: [1, 0], transform: ['none', 'translateX(16px)'] }, { duration: 160, easing: EASE }).finished;
+  const others = [...(element.parentElement?.children ?? [])].filter((row) => row !== element);
+  const before = others.map((row) => row.getBoundingClientRect().top);
+  element.remove();
+  removed();
+  others.forEach((row, i) => {
+    const moved = before[i] - row.getBoundingClientRect().top;
+    if (moved && row.isConnected) row.animate({ transform: [`translateY(${moved}px)`, 'none'] }, { duration: 260, easing: EASE });
+  });
+}
+
+/** Counts from one number to another while the bar shrinks. */
+export function count(element: HTMLElement, from: number, to: number, format: (value: number) => string) {
+  if (calm.matches || from === to) {
+    element.textContent = format(to);
+    return;
+  }
+  const start = performance.now();
+  const frame = (now: number) => {
+    const t = Math.min(1, Math.max(0, now - start) / 700);
+    element.textContent = format(from + (to - from) * (1 - (1 - t) ** 4));
+    if (t < 1 && element.isConnected) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+/** Starts the bar full, then squeezes it to its share of the original size. */
+export function squeeze(bar: HTMLElement, share: number) {
+  bar.style.transition = 'none';
+  bar.style.setProperty('--share', '1');
+  bar.getBoundingClientRect();
+  bar.style.transition = '';
+  bar.style.setProperty('--share', String(share));
+}

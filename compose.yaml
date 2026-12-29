@@ -1,0 +1,23 @@
+services:
+  irit:
+    image: ${IMAGE:-ghcr.io/tajreee/irit:latest}
+    build: .
+    restart: unless-stopped
+    environment:
+      # A domain such as irit.example.com turns on HTTPS by itself. Without one, plain HTTP on port 80.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - certificates:/data
+    read_only: true
+    tmpfs:
+      - /config
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  certificates:

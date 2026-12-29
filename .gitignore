@@ -1,0 +1,7 @@
+node_modules
+dist
+public/source.zip
+public/licenses.txt
+test-results
+playwright-report
+.env

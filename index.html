@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Make PDFs and images smaller, or bundle files into a ZIP, without uploading them." />
+    <title>Irit, make files smaller</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1 class="wordmark">irit</h1>
+      <fieldset class="segments modes">
+        <legend class="hidden">What do you want to do?</legend>
+        <label><input type="radio" name="mode" value="compress" checked />Make files smaller</label>
+        <label><input type="radio" name="mode" value="zip" />Bundle into a ZIP</label>
+      </fieldset>
+      <p class="privacy"><span data-icon="lock"></span>Your files stay on this device</p>
+    </header>
+
+    <main>
+      <div class="work">
+        <ol class="steps" id="steps">
+          <li><span class="dot"><i>1</i><span data-icon="check"></span></span>Add files</li>
+          <li><span class="dot"><i>2</i><span data-icon="check"></span></span><span id="step-two">Choose how small</span></li>
+          <li><span class="dot"><i>3</i><span data-icon="check"></span></span>Download</li>
+        </ol>
+
+        <section class="drop" id="drop" aria-label="Add files">
+          <div class="kinds" aria-hidden="true">
+            <span class="tile" data-icon="pdf"></span><span class="tile" data-icon="image"></span><span class="tile" data-icon="folder"></span>
+          </div>
+          <h2 id="drop-title"></h2>
+          <p id="drop-hint"></p>
+          <div class="buttons">
+            <button type="button" class="button primary" id="choose">Choose files</button>
+            <button type="button" class="button" id="choose-folder" hidden>Choose folder</button>
+          </div>
+        </section>
+        <p class="message" id="message" role="alert" hidden></p>
+
+        <section class="card summary" id="summary" hidden>
+          <div class="summary-text">
+            <h2 id="total"></h2>
+            <p id="total-detail"></p>
+            <div class="bar" id="overall" hidden><i></i></div>
+          </div>
+          <button type="button" class="button" id="stop">Stop</button>
+          <button type="button" class="button" id="restart">Start over</button>
+          <button type="button" class="button primary" id="download-all"></button>
+        </section>
+
+        <section class="card list" id="list" hidden>
+          <div class="list-top">
+            <h2 id="count"></h2>
+            <button type="button" class="button small" id="add-more">Add more files</button>
+            <button type="button" class="button small" id="remove-all">Remove all</button>
+          </div>
+          <ul id="rows"></ul>
+        </section>
+      </div>
+
+      <form class="settings" id="settings">
+        <div class="card">
+          <fieldset class="choices">
+            <legend>How small?</legend>
+            <label><input type="radio" name="strength" value="best" /><span><b id="best-name"></b><small id="best-hint"></small></span></label>
+            <label><input type="radio" name="strength" value="balanced" checked /><span><b>Balanced</b><small id="balanced-hint"></small></span></label>
+            <label><input type="radio" name="strength" value="smallest" /><span><b id="smallest-name"></b><small id="smallest-hint"></small></span></label>
+          </fieldset>
+
+          <fieldset class="limit" data-for="compress">
+            <legend>Size limit for each file</legend>
+            <p>For websites with an upload limit</p>
+            <div class="chips">
+              <label><input type="radio" name="limit" value="" checked />None</label>
+              <label><input type="radio" name="limit" value="1" />1 MB</label>
+              <label><input type="radio" name="limit" value="2" />2 MB</label>
+              <label><input type="radio" name="limit" value="5" />5 MB</label>
+              <label><input type="radio" name="limit" value="other" />Other</label>
+            </div>
+            <label class="other" id="other" hidden>Keep under
+              <input type="number" name="other" min="0.1" max="2000" step="0.1" value="10" inputmode="decimal" /> MB</label>
+          </fieldset>
+
+          <fieldset data-for="compress">
+            <legend>Save images as</legend>
+            <div class="segments thirds">
+              <label><input type="radio" name="imageType" value="same" checked />Same type</label>
+              <label><input type="radio" name="imageType" value="jpg" />JPG</label>
+              <label><input type="radio" name="imageType" value="webp" />WebP</label>
+            </div>
+          </fieldset>
+
+          <div class="field" data-for="zip">
+            <label for="zip-name">ZIP name</label>
+            <input type="text" id="zip-name" name="zipName" value="Files.zip" autocomplete="off" spellcheck="false" aria-describedby="zip-note" />
+            <p id="zip-note">Files inside stay exactly as they are. Photos, videos and PDFs barely shrink in a ZIP.</p>
+          </div>
+        </div>
+        <button type="submit" class="button primary big" id="go"></button>
+      </form>
+    </main>
+
+    <footer><a href="/source.zip" download>Source code</a><a href="/licenses.txt">Licenses</a></footer>
+
+    <input type="file" id="picker" multiple hidden />
+    <input type="file" id="folder-picker" webkitdirectory hidden />
+    <p class="hidden" id="live" role="status"></p>
+
+    <template id="row">
+      <li class="row">
+        <span class="tile"></span>
+        <div class="names"><b class="name"></b><span class="meta"></span></div>
+        <div class="sizes">
+          <div class="line"><b class="now"></b><span class="was"></span></div>
+          <div class="bar"><i></i></div>
+        </div>
+        <div class="result"><b class="verdict"></b><span class="note"></span><button type="button" class="link try" hidden>Try Smallest file</button></div>
+        <div class="actions">
+          <button type="button" class="button small act"></button>
+          <button type="button" class="remove" data-icon="x"></button>
+        </div>
+      </li>
+    </template>
+  </body>
+</html>
