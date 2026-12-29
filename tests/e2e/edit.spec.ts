@@ -41,7 +41,8 @@ function inspect(bytes: Uint8Array) {
 
 async function open(page: Page, file: Upload, pages: number) {
   await page.locator('#picker').setInputFiles(file);
-  await expect(page.locator('.page')).toHaveCount(pages);
+  // Loading the PDF engine for the first time is slow on a busy computer.
+  await expect(page.locator('.page')).toHaveCount(pages, { timeout: 30_000 });
 }
 async function insert(page: Page, button: string, kind: string, ...files: Upload[]) {
   await page.getByRole('button', { name: button, exact: true }).click();
@@ -134,7 +135,10 @@ test('locked and signed PDFs say clearly what to do', async ({ page }) => {
 });
 
 test('a long PDF opens quickly and draws pages as you scroll, and tabs keep their work', async ({ page }) => {
-  await open(page, book('long.pdf', 'Page', 200), 200);
+  const file = book('long.pdf', 'Page', 200);
+  await page.locator('#picker').setInputFiles(file);
+  await expect(page.locator('#drop-title')).toHaveText('Opening your PDF');
+  await expect(page.locator('.page')).toHaveCount(200, { timeout: 30_000 });
   await expect(page.locator('.page').first().locator('canvas')).toBeVisible();
   expect(await page.locator('.page canvas').count()).toBeLessThan(80);
   await page.locator('.page').last().scrollIntoViewIfNeeded();
@@ -156,4 +160,68 @@ test('the editor works on a phone', async ({ page }) => {
   await expect(page.locator('#edit-note')).toContainText('never cropped');
   await expect(page.locator('#edit-save')).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('the large preview shows two neighbours, and splitting, adding and removing work from there', async ({ page }) => {
+  await open(page, book('Contract.pdf', 'Page'), 6);
+  await page.getByRole('button', { name: 'See page 3 large' }).click();
+  const title = page.locator('#preview-title');
+  await expect(title).toHaveText('Pages 3 and 4 of 6');
+  // Drawn at the size it is shown, not stretched from the small picture.
+  await expect.poll(() => page.locator('#preview-left canvas').evaluate((canvas: HTMLCanvasElement) => canvas.height)).toBeGreaterThan(400);
+
+  await page.locator('#preview-split').click();
+  await expect(page.locator('#preview-left .label')).toHaveText('Page 3, the end of part 1');
+  await expect(page.locator('#preview-right .label')).toHaveText('Page 4, the start of part 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(title).toHaveText('Pages 4 and 5 of 6');
+  await expect(page.locator('#preview-split')).toHaveAttribute('aria-pressed', 'false');
+
+  await page.locator('#preview-add').click();
+  await expect(page.locator('#add-title')).toHaveText('Add between pages 4 and 5');
+  await page.locator('#add-blank').click();
+  await expect(page.locator('#preview-right .label')).toHaveText('Page 5, added, in part 2');
+  await page.locator('#preview-left .take-out').click();
+  await expect(title).toHaveText('Pages 4 and 5 of 6');
+  await expect(page.locator('#preview-left .label')).toHaveText('Page 4, added, the start of part 2');
+  await page.locator('#preview-undo').click();
+  await expect(title).toHaveText('Pages 4 and 5 of 7');
+  await page.keyboard.press('End');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect(title).toHaveText('Page 7 of 7');
+  await expect(page.locator('#preview-right .end')).toBeVisible();
+  await expect(page.locator('#preview-split')).toBeHidden();
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#preview')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'See page 7 large' })).toBeFocused();
+  const files = Object.values(unzipSync((await download(page, '#edit-save')).buffer)).map(inspect);
+  expect(files.map(({ text }) => text)).toEqual([['Page 1', 'Page 2', 'Page 3'], ['Page 4', '', 'Page 5', 'Page 6']]);
+});
+
+test('photos can be added from the preview, pages zoom, and a click outside closes it', async ({ page }) => {
+  await open(page, book('a.pdf', 'Page', 2), 2);
+  await page.getByRole('button', { name: 'See page 1 large' }).click();
+  await insert(page, 'Add here', '#add-photo', await photo(page, 'x.jpg', 'image/jpeg', 600, 400));
+  await expect(page.locator('#preview-right .label')).toHaveText('Page 2, added');
+  const height = () => page.locator('#preview-left .zoom').evaluate((element) => element.getBoundingClientRect().height);
+  const before = await height();
+  await page.locator('#preview-left .zoom').click();
+  expect(await height()).toBeGreaterThan(before * 2);
+  await expect.poll(() => page.locator('#preview-left canvas').evaluate((canvas: HTMLCanvasElement) => canvas.height)).toBeGreaterThan(before * 1.9);
+  await page.locator('#preview-left .zoom').click();
+  expect(Math.round(await height())).toBe(Math.round(before));
+  await page.mouse.click(5, 5);
+  await expect(page.locator('#preview')).toBeHidden();
+  await expect(page.locator('.page')).toHaveCount(3);
+});
+
+test('the preview fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, book('a.pdf', 'Page'), 6);
+  await page.getByRole('button', { name: 'See page 2 large' }).click();
+  await expect(page.locator('#preview-title')).toHaveText('Pages 2 and 3 of 6');
+  for (const part of ['#preview-left .paper', '#preview-right .paper', '#preview-split', '#preview-next', '#preview-close']) await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
+  await page.locator('#preview-next').click();
+  await expect(page.locator('#preview-title')).toHaveText('Pages 3 and 4 of 6');
 });

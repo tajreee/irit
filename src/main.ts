@@ -413,6 +413,7 @@ function render() {
   $('types').textContent = mode === 'zip' ? 'Any type, up to 2 GB' : 'PDF, JPG, PNG, WebP';
   $('choose-folder').hidden = mode !== 'zip' || touch;
   $('choose').textContent = 'Choose files';
+  $<HTMLButtonElement>('choose').disabled = false;
 
   $('summary').hidden = !busy && !finished;
   $('stop').hidden = !busy;
@@ -478,8 +479,10 @@ function renderEditor() {
   showStep(editor.step());
   $('step-two').textContent = 'Edit pages';
   $('drop').hidden = open;
-  $('drop-title').textContent = `${touch ? 'Choose' : 'Drop'} a PDF to edit its pages`;
-  $('drop-hint').textContent = "Split it into parts, add pages between others, or remove the ones you don't need.";
+  const opening = editor.opening();
+  $('drop-title').textContent = opening ? 'Opening your PDF' : `${touch ? 'Choose' : 'Drop'} a PDF to edit its pages`;
+  $('drop-hint').textContent = opening ? `${opening} will be ready in a moment. The first one takes a little longer.` : "Split it into parts, add pages between others, or remove the ones you don't need.";
+  $<HTMLButtonElement>('choose').disabled = Boolean(opening);
   $('types').textContent = 'One PDF at a time';
   $('choose').textContent = 'Choose a PDF';
   $('choose-folder').hidden = $('summary').hidden = $('list').hidden = true;

@@ -89,7 +89,7 @@
             <button type="button" class="button small" id="edit-restart">Start over</button>
           </div>
           <div class="tools">
-            <span>Between pages, <span data-icon="plus" role="img" aria-label="plus"></span> adds and <span data-icon="scissors" role="img" aria-label="the scissors"></span> splits. Or use</span>
+            <span>Click a page to see it large. Between pages, <span data-icon="plus" role="img" aria-label="plus"></span> adds and <span data-icon="scissors" role="img" aria-label="the scissors"></span> splits.</span>
             <button type="button" class="button small" id="add-first">Add at the start</button>
             <button type="button" class="button small" id="cut-each">Split every page</button>
             <button type="button" class="button small" id="cut-five">Split every 5</button>
@@ -199,6 +199,25 @@
       <button type="button" id="add-photo"><b>Photo or image</b><span>JPG, PNG or WebP. Fitted on a page, never cropped</span></button>
     </div>
 
+    <dialog class="viewer" id="preview" aria-labelledby="preview-title">
+      <header>
+        <h2 id="preview-title"></h2>
+        <p>Arrow keys turn pages, Esc closes</p>
+        <button type="button" class="button small" id="preview-undo">Undo</button>
+        <button type="button" class="remove" id="preview-close" aria-label="Close" data-icon="x"></button>
+      </header>
+      <button type="button" class="turn" id="preview-back" aria-label="Previous page" data-icon="left"></button>
+      <div class="spread">
+        <section id="preview-left"></section>
+        <div class="join">
+          <button type="button" class="button" id="preview-add"><span data-icon="plus"></span>Add here</button>
+          <button type="button" class="button" id="preview-split"><span data-icon="scissors"></span>Split here</button>
+        </div>
+        <section id="preview-right"></section>
+      </div>
+      <button type="button" class="turn" id="preview-next" aria-label="Next page" data-icon="right"></button>
+    </dialog>
+
     <input type="file" id="picker" multiple hidden />
     <input type="file" id="insert-picker" multiple hidden />
     <input type="file" id="folder-picker" webkitdirectory hidden />
@@ -206,7 +225,7 @@
 
     <template id="page">
       <li class="page">
-        <div class="sheet-box"><button type="button" class="drop-page" data-icon="trash"></button></div>
+        <div class="sheet-box"><button type="button" class="open-page"></button><button type="button" class="drop-page" data-icon="trash"></button></div>
         <span class="number"></span>
         <div class="between">
           <button type="button" class="insert" data-icon="plus"></button>
@@ -214,6 +233,13 @@
         </div>
         <span class="strip"></span>
       </li>
+    </template>
+
+    <template id="side">
+      <div class="paper"><button type="button" class="zoom"></button></div>
+      <p class="end" hidden>This is the last page</p>
+      <span class="label"></span>
+      <button type="button" class="button small take-out"></button>
     </template>
 
     <template id="row">

@@ -22,6 +22,8 @@ interface Hooks {
 
 export function createEditor({ say, announce, save, refresh }: Hooks) {
   let name = '';
+  /** The PDF being opened. The first time, the PDF engine still has to load. */
+  let opening = '';
   let signed = false;
   let pages: EditPage[] = [];
   let cuts: Cuts = new Set();
@@ -73,9 +75,12 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
 
   async function open(file: File) {
     close();
+    opening = file.name;
+    refresh();
     try {
       const result = await ask<{ sizes: PageSize[]; signed: boolean }>({ type: 'open', id: 0, file });
       name = file.name;
+      opening = '';
       signed = result.signed;
       pages = result.sizes.map((size, index) => ({ key: nextKey++, source: 0, index, ...size, added: false }));
       morph(() => {
@@ -100,12 +105,14 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     past = [];
     nextSource = 1;
     signed = saved = working = false;
+    opening = '';
   }
 
   /** Files dropped or chosen: the first PDF opens, anything after that is added at the end. */
   async function take(files: File[]) {
     const usable = files.filter((file) => isPdf(file) || (pages.length > 0 && isImage(file)));
     say('');
+    if (opening) return;
     if (!usable.length) return say(pages.length ? 'Only PDFs and JPG, PNG or WebP images can be added.' : 'Choose a PDF to start. Images can be added once it is open.');
     if (pages.length) return insert(usable, pages.length);
     await open(usable[0]);
@@ -158,7 +165,7 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     change({ pages: pages.toSpliced(at, 0, ...fresh), cuts: moved });
     refresh();
     fresh.forEach(({ key }, i) => enter(tiles.get(key)!, i));
-    tiles.get(fresh[0].key)!.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!preview.open) tiles.get(fresh[0].key)!.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     announce(`${plural(fresh.length, 'page')} added as page ${at + 1}`);
   }
 
@@ -167,11 +174,18 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     const tile = tiles.get(key)!;
     change(removePage(pages, cuts, key));
     tiles.delete(key);
+    announce(`Page ${at + 1} removed`);
+    if (preview.open) return refresh();
     void leave(tile, () => {
       refresh();
       tiles.get(pages[Math.min(at, pages.length - 1)].key)?.querySelector<HTMLElement>('.drop-page')!.focus({ preventScroll: true });
     });
-    announce(`Page ${at + 1} removed`);
+  }
+
+  function toggleCut(key: number) {
+    const next = new Set(cuts);
+    if (!next.delete(key)) next.add(key);
+    cut(next);
   }
 
   function cut(next: Cuts) {
@@ -213,13 +227,10 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     tile.querySelectorAll<HTMLElement>('[data-icon]').forEach((element) => setIcon(element, element.dataset.icon as Icon));
     tile.classList.toggle('added', page.added);
     tile.querySelector<HTMLElement>('.sheet-box')!.style.setProperty('--ratio', String(page.width / page.height));
+    tile.querySelector<HTMLElement>('.open-page')!.onclick = () => openPreview(pages.indexOf(page));
     tile.querySelector<HTMLElement>('.drop-page')!.onclick = () => remove(page.key);
     tile.querySelector<HTMLElement>('.insert')!.onclick = (event) => openMenu(event.currentTarget as HTMLElement, pages.indexOf(page) + 1);
-    tile.querySelector<HTMLElement>('.snip')!.onclick = () => {
-      const next = new Set(cuts);
-      if (!next.delete(page.key)) next.add(page.key);
-      cut(next);
-    };
+    tile.querySelector<HTMLElement>('.snip')!.onclick = () => toggleCut(page.key);
     watcher.observe(tile);
     return tile;
   }
@@ -229,6 +240,8 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     $('add-title').textContent = at === 0 ? 'Add before page 1' : at === pages.length ? `Add after page ${at}` : `Add between pages ${at} and ${at + 1}`;
     $('add-size').textContent = `Same size as page ${Math.max(1, at)}`;
     const menu = $('add-menu');
+    // Everything outside an open dialog is blocked, so the menu moves in with it.
+    (preview.open ? preview : document.body).append(menu);
     menu.showPopover();
     const from = button.getBoundingClientRect();
     const { width, height } = menu.getBoundingClientRect();
@@ -273,6 +286,7 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
         tile.querySelector('.number')!.textContent = page.added ? `${number}, added` : String(number);
         tile.querySelector('.strip')!.textContent = i === 0 ? `Part ${p + 1}, ${range(first, last)}` : '';
         const [drop, plus, snip] = ['.drop-page', '.insert', '.snip'].map((name) => tile.querySelector<HTMLButtonElement>(name)!);
+        tile.querySelector('.open-page')!.ariaLabel = `See page ${number} large`;
         drop.ariaLabel = `Remove page ${number}`;
         drop.disabled = pages.length === 1;
         plus.ariaLabel = `Add after page ${number}`;
@@ -287,6 +301,8 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     const order = pages.map((page) => tiles.get(page.key)!);
     // Moving a tile restarts its animations and drops keyboard focus, so only do it when the pages changed.
     if (grid.children.length !== order.length || order.some((tile, i) => grid.children[i] !== tile)) grid.replaceChildren(...order);
+
+    if (preview.open) renderPreview();
 
     $('result-title').textContent = `You will get ${plural(parts.length, 'file')}`;
     let at = 0;
@@ -305,6 +321,138 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
     button.disabled = !changed || working;
     if (!working) button.textContent = !changed ? 'Nothing changed yet' : parts.length > 1 ? `Download ${parts.length} parts as ZIP` : 'Download PDF';
   }
+
+  // ---------- Large preview: how one page ends, and how the next begins ----------
+
+  const preview = $<HTMLDialogElement>('preview');
+  const sides = [$('preview-left'), $('preview-right')];
+  /** The page on the left. */
+  let at = 0;
+
+  function openPreview(index: number) {
+    at = index;
+    preview.showModal();
+    renderPreview();
+  }
+
+  function turn(by: number) {
+    const next = at + by;
+    if (next < 0 || next >= pages.length) return;
+    at = next;
+    renderPreview();
+  }
+
+  function renderPreview() {
+    at = Math.min(at, pages.length - 1);
+    const parts = toParts(pages, cuts);
+    const last = at === pages.length - 1;
+    $('preview-title').textContent = last ? `Page ${at + 1} of ${pages.length}` : `Pages ${at + 1} and ${at + 2} of ${pages.length}`;
+    $<HTMLButtonElement>('preview-back').disabled = at === 0;
+    $<HTMLButtonElement>('preview-next').disabled = last;
+    $<HTMLButtonElement>('preview-undo').disabled = !past.length;
+    const isCut = !last && cuts.has(pages[at].key);
+    preview.classList.toggle('split', isCut);
+    $('preview-split').hidden = last;
+    $('preview-split').ariaPressed = String(isCut);
+    sides.forEach((side, i) => showSide(side, at + i, parts));
+  }
+
+  function showSide(side: HTMLElement, index: number, parts: EditPage[][]) {
+    const page = pages[index] as EditPage | undefined;
+    const part = (name: string) => side.querySelector<HTMLElement>(`.${name}`)!;
+    part('paper').hidden = part('label').hidden = part('take-out').hidden = !page;
+    part('end').hidden = Boolean(page);
+    if (!page) {
+      delete side.dataset.key;
+      return;
+    }
+    const number = parts.findIndex((pages) => pages.includes(page));
+    const [starts, ends] = [parts[number][0] === page, parts[number].at(-1) === page];
+    const place = starts && ends ? 'all of' : starts ? 'the start of' : ends ? 'the end of' : 'in';
+    part('label').textContent = `Page ${index + 1}${page.added ? ', added' : ''}${parts.length > 1 ? `, ${place} part ${number + 1}` : ''}`;
+    if (parts.length > 1) side.dataset.part = String(number % COLOURS);
+    else delete side.dataset.part;
+    part('take-out').textContent = `Remove page ${index + 1}`;
+    part('take-out').onclick = () => remove(page.key);
+    (part('take-out') as HTMLButtonElement).disabled = pages.length === 1;
+    part('zoom').ariaLabel = `Zoom page ${index + 1}`;
+    if (side.dataset.key === String(page.key)) return;
+
+    side.dataset.key = String(page.key);
+    side.classList.remove('zoomed');
+    part('paper').style.setProperty('--ratio', String(page.width / page.height));
+    // The small picture fills in until the sharp one is ready.
+    const small = tiles.get(page.key)?.querySelector('canvas');
+    const canvas = document.createElement('canvas');
+    if (small) {
+      [canvas.width, canvas.height] = [small.width, small.height];
+      canvas.getContext('2d')!.drawImage(small, 0, 0);
+    }
+    part('zoom').replaceChildren(canvas);
+    void sharpen(side, page);
+  }
+
+  async function sharpen(side: HTMLElement, page: EditPage) {
+    const button = side.querySelector<HTMLElement>('.zoom')!;
+    const height = Math.min(3200, Math.round(button.getBoundingClientRect().height * devicePixelRatio));
+    try {
+      const picture = await ask<ImageBitmap>({ type: 'draw', page: { source: page.source, index: page.index }, height });
+      if (side.dataset.key !== String(page.key)) return picture.close();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [picture.width, picture.height];
+      canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(picture);
+      button.replaceChildren(canvas);
+    } catch {
+      // The small picture stays.
+    }
+  }
+
+  for (const side of sides) {
+    side.append($<HTMLTemplateElement>('side').content.cloneNode(true));
+    const paper = side.querySelector<HTMLElement>('.paper')!;
+    const button = side.querySelector<HTMLElement>('.zoom')!;
+    button.onclick = (event) => {
+      const box = button.getBoundingClientRect();
+      // A keyboard click has no position, so it zooms to the top left.
+      const [x, y] = event.detail ? [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height] : [0, 0];
+      const zoomed = side.classList.toggle('zoomed');
+      button.ariaPressed = String(zoomed);
+      const large = button.getBoundingClientRect();
+      paper.scrollTo(x * large.width - paper.clientWidth / 2, y * large.height - paper.clientHeight / 2);
+      const page = pages.find(({ key }) => String(key) === side.dataset.key);
+      if (page) void sharpen(side, page);
+    };
+  }
+
+  $('preview-back').onclick = () => turn(-1);
+  $('preview-next').onclick = () => turn(1);
+  $('preview-split').onclick = () => toggleCut(pages[at].key);
+  $('preview-add').onclick = (event) => openMenu(event.currentTarget as HTMLElement, at + 1);
+  $('preview-undo').onclick = () => $('edit-undo').click();
+  $('preview-close').onclick = () => preview.close();
+  preview.onclick = (event) => event.target === preview && preview.close();
+  preview.onkeydown = ({ key, target }) => {
+    // Inside a zoomed page the arrows scroll, and in the menu they do nothing.
+    if ((target as Element).closest('.zoomed .paper, .menu')) return;
+    if (key === 'ArrowLeft') turn(-1);
+    if (key === 'ArrowRight') turn(1);
+  };
+  let touchX: number | null = null;
+  preview.addEventListener('touchstart', ({ touches, target }) => (touchX = touches.length === 1 && !(target as Element).closest('.zoomed') ? touches[0].clientX : null), { passive: true });
+  preview.addEventListener('touchend', ({ changedTouches }) => {
+    const moved = touchX === null ? 0 : changedTouches[0].clientX - touchX;
+    if (Math.abs(moved) > 60) turn(moved < 0 ? 1 : -1);
+  });
+  preview.onclose = () => {
+    document.body.append($('add-menu'));
+    for (const side of sides) {
+      delete side.dataset.key;
+      side.querySelector('.zoom')!.replaceChildren();
+    }
+    const tile = pages[at] && tiles.get(pages[at].key);
+    tile?.scrollIntoView({ block: 'nearest' });
+    tile?.querySelector<HTMLElement>('.open-page')!.focus({ preventScroll: true });
+  };
 
   const range = (first: number, last: number) => (first === last ? `page ${first}` : `pages ${first} to ${last}`);
   const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -395,5 +543,5 @@ export function createEditor({ say, announce, save, refresh }: Hooks) {
   };
   $('edit-save').onclick = () => void download();
 
-  return { take, render, isOpen: () => pages.length > 0, step: () => (!pages.length ? 1 : saved ? 3 : 2) };
+  return { take, render, opening: () => opening, isOpen: () => pages.length > 0, step: () => (!pages.length ? 1 : saved ? 3 : 2) };
 }
