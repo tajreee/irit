@@ -40,16 +40,18 @@ export async function newPage(id: number, { width, height }: PageSize, file?: Fi
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
     const picture = await canvas.convertToBlob(file.type === 'image/jpeg' ? { type: 'image/jpeg', quality: 0.92 } : { type: 'image/png' });
-    addPicture(doc, await picture.arrayBuffer(), { width, height });
+    addPicture(doc, await picture.arrayBuffer(), () => ({ width, height }));
   } else doc.insertPage(-1, doc.addPage([0, 0, width, height], 0, {}, ''));
   sources.set(id, doc);
 }
 
 /** Adds a page with the picture fitted in the middle, never cropped. */
-export function addPicture(doc: mupdf.PDFDocument, picture: ArrayBuffer, { width, height }: PageSize) {
+export function addPicture(doc: mupdf.PDFDocument, picture: ArrayBuffer, pageFor: (picture: PageSize) => PageSize) {
   const image = new mupdf.Image(picture);
-  const scale = Math.min(width / image.getWidth(), height / image.getHeight());
-  const [w, h] = [image.getWidth() * scale, image.getHeight() * scale];
+  const size = { width: image.getWidth(), height: image.getHeight() };
+  const { width, height } = pageFor(size);
+  const scale = Math.min(width / size.width, height / size.height);
+  const [w, h] = [size.width * scale, size.height * scale];
   const content = `q ${w} 0 0 ${h} ${(width - w) / 2} ${(height - h) / 2} cm /Picture Do Q`;
   doc.insertPage(-1, doc.addPage([0, 0, width, height], 0, { XObject: { Picture: doc.addImage(image) } }, content));
   image.destroy();

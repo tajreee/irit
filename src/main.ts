@@ -25,6 +25,8 @@ interface Item {
   used?: Settings;
   /** The converted files, and the settings they are for. */
   made?: Converted & { key: string };
+  /** The image as it goes into a shared PDF, kept so a new order is quick. */
+  picture?: Converted;
   /** Known once the preview is drawn. */
   pages?: number;
   wide?: boolean;
@@ -50,6 +52,11 @@ const form = $<HTMLFormElement>('settings');
 const picker = $<HTMLInputElement>('picker');
 const folderPicker = $<HTMLInputElement>('folder-picker');
 const touch = matchMedia('(hover: none)').matches;
+const { hardwareConcurrency: cores = 2, deviceMemory: gigabytes = 8 } = navigator as Navigator & { deviceMemory?: number };
+/** How many files are worked on at once. Phones and tablets close a page that uses too much memory, so there it is one. */
+const LANES = touch ? 1 : Math.max(1, Math.min(3, cores - 1, Math.floor(gigabytes / 2)));
+/** Files this large are always worked on alone. */
+const ALONE = 30 * 1024 ** 2;
 
 let mode: Mode = 'compress';
 const lists: Record<Exclude<Mode, 'edit'>, Item[]> = { compress: [], convert: [], zip: [] };
@@ -62,18 +69,18 @@ let replacing: Item | null = null;
 
 // ---------- Worker ----------
 
-let worker: Worker | null = null;
-let abort: (() => void) | null = null;
+const workers: (Worker | null)[] = [];
+const aborts = new Set<() => void>();
 
 const newWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 
-function work<T extends Output | Converted = Output>(request: Request, progress: (fraction: number) => void): Promise<T> {
-  worker ??= newWorker();
-  const current = worker;
-  return new Promise((resolve, reject) => {
-    abort = () => reject('stopped');
+function work<T extends Output | Converted = Output>(request: Request, progress: (fraction: number) => void, lane = 0): Promise<T> {
+  const current = (workers[lane] ??= newWorker());
+  let abort: () => void;
+  return new Promise<T>((resolve, reject) => {
+    aborts.add((abort = () => reject('stopped')));
     current.onerror = () => {
-      dropWorker();
+      dropWorker(lane);
       reject('broken');
     };
     current.onmessage = ({ data }: MessageEvent<Reply>) => {
@@ -81,12 +88,12 @@ function work<T extends Output | Converted = Output>(request: Request, progress:
       else if (data.type === 'done') resolve(data.output as T);
       else if (data.type === 'failed') {
         // After running out of memory the engine can't be trusted, so the next file gets a fresh one.
-        if (data.code === 'too-large') dropWorker();
+        if (data.code === 'too-large') dropWorker(lane);
         reject(data.code);
       }
     };
     current.postMessage(request);
-  });
+  }).finally(() => aborts.delete(abort));
 }
 
 /** Packs finished files in a worker of its own, so a download never disturbs files still being worked on. */
@@ -102,9 +109,9 @@ function pack(entries: ZipEntry[]): Promise<Blob> {
   }).finally(() => packer.terminate());
 }
 
-function dropWorker() {
-  worker?.terminate();
-  worker = null;
+function dropWorker(lane: number) {
+  workers[lane]?.terminate();
+  workers[lane] = null;
 }
 
 // ---------- Previews ----------
@@ -306,15 +313,17 @@ function clear() {
 
 async function compress(items: Item[]) {
   const settings = readSettings();
-  await eachFile(items, 'Compressing', async (item, progress, bar) => {
-    item.output = await work({ type: 'compress', file: item.entries[0].file, settings }, progress);
-    item.used = settings;
-    item.state = 'done';
-    if (item.output.meta) item.meta = item.output.meta;
-    updateRow(item);
-    squeeze(bar, item.output.blob.size / item.size);
-    count(item.row.querySelector<HTMLElement>('.now')!, item.size, item.output.blob.size, formatSize);
-  });
+  await run(() =>
+    eachFile(items, 'Compressing', async (item, progress, lane) => {
+      item.output = await work({ type: 'compress', file: item.entries[0].file, settings }, progress, lane);
+      item.used = settings;
+      item.state = 'done';
+      if (item.output.meta) item.meta = item.output.meta;
+      updateRow(item);
+      squeeze(item.row.querySelector<HTMLElement>('.bar')!, item.output.blob.size / item.size);
+      count(item.row.querySelector<HTMLElement>('.now')!, item.size, item.output.blob.size, formatSize);
+    }),
+  );
   const { saved, before, after } = totals();
   if (!stopped) {
     if (before) squeeze($('overall'), after / before);
@@ -323,62 +332,100 @@ async function compress(items: Item[]) {
   }
 }
 
-/** Works through the files one by one. A file that fails says why, and the rest go on. */
-async function eachFile(items: Item[], verb: string, job: (item: Item, progress: (fraction: number) => void, bar: HTMLElement) => Promise<void>) {
+type Job = (item: Item, progress: (fraction: number) => void, lane: number) => Promise<void>;
+
+/** Works on several files at once where the device can take it. A file that fails says why, and the rest go on. */
+async function eachFile(items: Item[], verb: string, job: Job) {
   items.forEach((item) => (item.state = 'waiting'));
-  await run(async () => {
-    for (const [index, item] of items.entries()) {
-      item.state = 'working';
-      render();
-      const bar = item.row.querySelector<HTMLElement>('.bar')!;
-      const progress = (fraction: number) => {
-        bar.style.setProperty('--share', String(fraction));
-        setOverall((index + fraction) / items.length, `${verb} file ${index + 1} of ${items.length}`);
-      };
-      progress(0);
-      try {
-        await job(item, progress, bar);
-      } catch (reason) {
-        if (stopped) break;
-        item.output = item.made = undefined;
-        item.failure = reason as FailureCode;
-        item.state = 'failed';
+  const shares = new Map<Item, number>();
+  let finished = 0;
+  const show = () => {
+    const share = [...shares.values()].reduce((total, one) => total + one, 0) / items.length;
+    setOverall(share, items.length === 1 ? `${verb} your file` : `${verb}, ${finished} of ${items.length} done`);
+  };
+  const alone = items.filter((item) => item.size > ALONE);
+  const together = items.filter((item) => item.size <= ALONE);
+  const lanes = Math.min(LANES, together.length);
+
+  const workOn = async (item: Item, lane: number, crowded: boolean) => {
+    item.state = 'working';
+    render();
+    const progress = (fraction: number) => {
+      item.row.querySelector<HTMLElement>('.bar')!.style.setProperty('--share', String(fraction));
+      shares.set(item, fraction);
+      show();
+    };
+    progress(0);
+    try {
+      await job(item, progress, lane);
+    } catch (reason) {
+      if (stopped) return;
+      // Next to others a file can run out of memory, which doesn't always look like it. Alone it gets a fair chance.
+      if (crowded && reason !== 'locked') {
+        item.state = 'waiting';
+        alone.push(item);
+        return updateRow(item);
       }
+      item.output = item.made = undefined;
+      item.failure = reason as FailureCode;
+      item.state = 'failed';
+      updateRow(item);
     }
-    // Whatever was stopped keeps its earlier result, if it had one.
-    for (const item of items) if (item.state === 'waiting' || item.state === 'working') item.state = item.output || item.made ? 'done' : 'ready';
-  });
+    finished++;
+    shares.set(item, 1);
+    show();
+  };
+  const takeTurns = async (queue: Item[], lane: number, crowded: boolean) => {
+    for (let item; !stopped && (item = queue.shift()); ) await workOn(item, lane, crowded);
+  };
+
+  await Promise.all(Array.from({ length: lanes }, (_, lane) => takeTurns(together, lane, lanes > 1)));
+  // The extra engines hold on to their memory until they are closed.
+  for (let lane = 1; lane < lanes; lane++) dropWorker(lane);
+  await takeTurns(alone, 0, false);
+  // Whatever was stopped keeps its earlier result, if it had one.
+  for (const item of items) if (item.state === 'waiting' || item.state === 'working') item.state = item.output || item.made ? 'done' : 'ready';
 }
 
 async function convert(items: Item[]) {
   const settings = readConvert();
-  await eachFile(items, 'Converting', async (item, progress) => {
-    const made = await work<Converted>({ type: 'convert', files: [item.entries[0].file], settings }, progress);
-    item.made = { ...made, key: keyFor(item, settings) };
-    if (made.meta) item.meta = made.meta;
-    item.state = 'done';
-  });
+  await run(() =>
+    eachFile(items, 'Converting', async (item, progress, lane) => {
+      const made = await work<Converted>({ type: 'convert', file: item.entries[0].file, settings }, progress, lane);
+      item.made = { ...made, key: keyFor(item, settings) };
+      if (made.meta) item.meta = made.meta;
+      item.state = 'done';
+      updateRow(item);
+    }),
+  );
   if (!stopped && convertStatus().done.length) announce($('total').textContent!);
 }
 
 async function makePdf(items: Item[]) {
-  const settings = readConvert();
-  items.forEach((item) => (item.state = 'ready'));
-  let at = 0;
+  const { a4 } = readConvert();
   await run(async () => {
-    setOverall(0, 'Making your PDF');
+    const waiting = items.filter((item) => !item.picture);
+    await eachFile(waiting, 'Preparing', async (item, progress, lane) => {
+      item.picture = await work<Converted>({ type: 'prepare', file: item.entries[0].file }, progress, lane);
+      item.state = 'ready';
+      updateRow(item);
+    });
+    if (stopped) return;
+    const failed = items.filter((item) => !item.picture);
+    if (failed.length) {
+      const others = failed.length > 1 ? ` and ${failed.length - 1} more` : '';
+      return say(`The PDF wasn't made, because "${failed[0].name}"${others} didn't work. Replace or remove what failed, then try again.`);
+    }
+    setOverall(1, 'Making your PDF');
+    const pictures = items.map((item) => item.picture!);
+    const name = items.length === 1 ? `${baseName(items[0].name)}.pdf` : 'Images.pdf';
     try {
-      const made = await work<Converted>({ type: 'convert', files: items.map((item) => item.entries[0].file), settings }, (fraction) => {
-        at = Math.round(fraction * items.length);
-        setOverall(fraction, `Adding image ${at + 1} of ${items.length}`);
-      });
-      pdfResult = { ...made, key: String(settings.a4) };
-      announce(`${made.files[0].name} is ready`);
-    } catch (reason) {
-      if (stopped) return;
-      items[at].state = 'failed';
-      items[at].failure = reason as FailureCode;
-      say(`The PDF wasn't made, because "${items[at].name}" didn't work. Replace or remove it, then try again.`);
+      const made = await work<Converted>({ type: 'bind', pictures: pictures.map(({ files }) => files[0]), name, a4 }, () => {});
+      const notes = new Set(pictures.flatMap(({ notice }) => notice?.split(', ') ?? []));
+      pdfResult = { ...made, notice: [...notes].join(', '), key: String(a4) };
+      announce(`${name} is ready`);
+    } catch {
+      if (!stopped) say("The PDF couldn't be made. This browser may be low on memory, so try fewer images at once.");
     }
   });
 }
@@ -410,14 +457,13 @@ async function run(job: () => Promise<void>) {
   reveal($('summary'));
   await job();
   busy = false;
-  abort = null;
   render();
 }
 
 function stop() {
   stopped = true;
-  dropWorker();
-  abort?.();
+  workers.forEach((_, lane) => dropWorker(lane));
+  aborts.forEach((abort) => abort());
 }
 
 // ---------- Downloads ----------

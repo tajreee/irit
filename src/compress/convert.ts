@@ -14,6 +14,14 @@ export async function convertImage(file: File, to: ImageKind, progress: Progress
   return { files: [made], notice: notices(whitened, animated) };
 }
 
+/** An image for a PDF page. Screenshots and drawings stay exact. Photos would become huge that way. */
+export async function preparePicture(file: File): Promise<Converted> {
+  const { image, animated } = await readImage(file);
+  const whitened = whiten(image);
+  const picture = await encodeImage(image, /\.png$/i.test(file.name) ? 'png' : 'jpg');
+  return { files: [new File([picture], file.name)], notice: notices(whitened, animated) };
+}
+
 export const mime = (kind: ImageKind) => (kind === 'jpg' ? 'image/jpeg' : `image/${kind}`);
 
 export const notices = (whitened: boolean, animated: boolean) =>

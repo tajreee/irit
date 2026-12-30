@@ -1,6 +1,6 @@
 import * as mupdf from 'mupdf';
 import { baseName } from '../names';
-import { encodeImage, mime, notices, readImage, whiten } from './convert';
+import { encodeImage, mime } from './convert';
 import { addPicture } from './pages';
 import { describePages, open, toImageData } from './pdf';
 import { pageFor } from './paper';
@@ -35,26 +35,15 @@ export async function pdfToImages(file: File, to: ImageKind, dpi: number, progre
   }
 }
 
-/** Before each image, the progress says how many are finished, so a failure can be traced to its file. */
-export async function imagesToPdf(files: File[], a4: boolean, progress: Progress): Promise<Converted> {
+/** Puts prepared pictures on a page each, in the order given. */
+export async function bindPdf(pictures: File[], name: string, a4: boolean): Promise<Converted> {
   const doc = new mupdf.PDFDocument();
   try {
-    let whitened = false;
-    let animated = false;
-    for (const [i, file] of files.entries()) {
-      progress(i / files.length);
-      const read = await readImage(file);
-      whitened = whiten(read.image) || whitened;
-      animated ||= read.animated;
-      // Screenshots and drawings stay exact. Photos would become huge that way.
-      const picture = await encodeImage(read.image, /\.png$/i.test(file.name) ? 'png' : 'jpg');
-      addPicture(doc, await new Blob([picture]).arrayBuffer(), pageFor(read.image, a4));
-    }
+    for (const picture of pictures) addPicture(doc, await picture.arrayBuffer(), (size) => pageFor(size, a4));
     const saved = doc.saveToBuffer('compress');
-    const name = files.length === 1 ? `${baseName(files[0].name)}.pdf` : 'Images.pdf';
     const made = new File([saved.asUint8Array() as BlobPart], name, { type: 'application/pdf' });
     saved.destroy();
-    return { files: [made], notice: notices(whitened, animated) };
+    return { files: [made] };
   } finally {
     doc.destroy();
   }

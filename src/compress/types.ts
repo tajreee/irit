@@ -45,7 +45,10 @@ export interface ZipEntry {
 export type Request =
   | { type: 'compress'; file: File; settings: Settings }
   | { type: 'zip'; entries: ZipEntry[]; level: ZipLevel }
-  | { type: 'convert'; files: File[]; settings: ConvertSettings }
+  | { type: 'convert'; file: File; settings: ConvertSettings }
+  /** Gets one image ready for a shared PDF. */
+  | { type: 'prepare'; file: File }
+  | { type: 'bind'; pictures: File[]; name: string; a4: boolean }
   | { type: 'preview'; file: File }
   | EditRequest;
 

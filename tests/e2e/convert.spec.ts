@@ -161,7 +161,7 @@ test('every limit gets its own clear message, and the rest continue', async ({ p
   // One bad file stops the shared PDF, names itself, and can be replaced.
   await choose(page, 'to', 'pdf');
   await convert(page);
-  await expect(page.getByRole('alert')).toContainText('because "damaged.heic" didn\'t work');
+  await expect(page.getByRole('alert')).toContainText('because "damaged.heic" and 1 more didn\'t work');
   await page.getByRole('button', { name: 'Remove fake.webp' }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Replace file damaged.heic' }).click();

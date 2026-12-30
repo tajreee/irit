@@ -40,6 +40,19 @@ test('swiping turns pages and never leaves the app', async ({ page }) => {
   await expect(title).toHaveText('Pages 2 and 3 of 6');
 });
 
+test('a phone works on one file at a time', async ({ page }) => {
+  await page.goto('/');
+  const { buffer } = await photo(page, 'x', 'image/jpeg', 1200, 900);
+  await add(page, ...['a.jpg', 'b.jpg', 'c.jpg'].map((name) => ({ name, mimeType: 'image/jpeg', buffer })));
+  await page.evaluate(() => {
+    const state = ((window as any).seen = { most: 0 });
+    new MutationObserver(() => (state.most = Math.max(state.most, document.querySelectorAll('.row[data-state=working]').length))).observe(document.querySelector('#rows')!, { subtree: true, attributeFilter: ['data-state'] });
+  });
+  await page.locator('#go').tap();
+  await expect(page.locator('.row[data-state=done]')).toHaveCount(3, { timeout: 60_000 });
+  expect(await page.evaluate(() => (window as any).seen.most)).toBe(1);
+});
+
 test('progress and results come into view after pressing Compress at the bottom', async ({ page }) => {
   await page.goto('/');
   await add(page, await photo(page, 'x.jpg', 'image/jpeg', 1200, 900));
