@@ -15,7 +15,7 @@ const add = (path) => {
 };
 include.forEach(add);
 
-const libraries = ['mupdf', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', 'wasm-feature-detect', 'upng-js', 'pako', 'fflate', '@fontsource-variable/geist', '@phosphor-icons/core'];
+const libraries = ['mupdf', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', 'libheif-js', 'wasm-feature-detect', 'upng-js', 'pako', 'fflate', '@fontsource-variable/geist', '@phosphor-icons/core'];
 const licenses = libraries.map((name) => {
   const folder = `node_modules/${name}`;
   const { version, license } = JSON.parse(readFileSync(`${folder}/package.json`, 'utf8'));

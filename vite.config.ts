@@ -9,6 +9,6 @@ export default defineConfig({
   build: { target: 'esnext', assetsInlineLimit: 0 },
   preview: { headers: { 'Content-Security-Policy': policy } },
   // These load their .wasm with new URL(), which the dev pre-bundler breaks.
-  optimizeDeps: { exclude: ['mupdf', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng'] },
+  optimizeDeps: { exclude: ['mupdf', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', 'libheif-js'] },
   test: { include: ['tests/unit/**/*.test.ts'] },
 });

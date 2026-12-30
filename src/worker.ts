@@ -1,4 +1,5 @@
-import { Failure, type EditReply, type EditRequest, type Output, type Reply, type Request } from './compress/types';
+import { isHeic, readHeic } from './compress/heic';
+import { Failure, type Converted, type ConvertSettings, type EditReply, type EditRequest, type Output, type Reply, type Request } from './compress/types';
 
 const reply = (message: Reply) => self.postMessage(message);
 /** Twice the size on screen, so previews stay crisp on sharp displays. */
@@ -9,7 +10,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   if ('ticket' in data) return edit(data);
   try {
     if (data.type === 'preview') return await preview(data.file);
-    reply({ type: 'done', output: await run(data) });
+    reply({ type: 'done', output: data.type === 'convert' ? await convert(data.files, data.settings) : await run(data) });
   } catch (error) {
     reply({ type: 'failed', code: codeOf(error) });
   }
@@ -32,6 +33,13 @@ async function run(request: Extract<Request, { type: 'compress' | 'zip' }>): Pro
   return output;
 }
 
+async function convert(files: File[], { to, a4, dpi }: ConvertSettings): Promise<Converted> {
+  if (to === 'pdf') return (await import('./compress/convert-pdf')).imagesToPdf(files, a4, progress);
+  if (await isPdf(files[0])) return (await import('./compress/convert-pdf')).pdfToImages(files[0], to, dpi, progress);
+  return (await import('./compress/convert')).convertImage(files[0], to, progress);
+}
+
+const isHeicFile = async (file: File) => isHeic(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
 const isPdf = async (file: File) => (await file.slice(0, 1024).text()).includes('%PDF-') || /\.pdf$/i.test(file.name);
 
 async function edit(request: EditRequest) {
@@ -52,10 +60,10 @@ async function edit(request: EditRequest) {
 }
 
 async function preview(file: File) {
-  const { picture, meta } = (await isPdf(file))
+  const shown = (await isPdf(file))
     ? await (await import('./compress/pdf')).previewPdf(file, PREVIEW)
-    : { picture: await createImageBitmap(file, { resizeHeight: PREVIEW, resizeQuality: 'medium' }), meta: undefined };
-  self.postMessage({ type: 'preview', picture, meta } satisfies Reply, { transfer: [picture] });
+    : { picture: await createImageBitmap(await isHeicFile(file) ? await readHeic(file) : file, { resizeHeight: PREVIEW, resizeQuality: 'medium' }) };
+  self.postMessage({ type: 'preview', ...shown } satisfies Reply, { transfer: [shown.picture] });
 }
 
 function codeOf(error: unknown) {

@@ -50,7 +50,7 @@ async function encode(bitmap: ImageBitmap, extension: Extension, step: number, f
   return extension === 'jpg' ? encodeJpeg(image, { quality }) : encodeWebp(image, { quality });
 }
 
-function pixels(bitmap: ImageBitmap, scale: number, flatten: boolean): ImageData {
+export function pixels(bitmap: ImageBitmap, scale: number, flatten: boolean): ImageData {
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
   const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
@@ -68,7 +68,7 @@ function pixels(bitmap: ImageBitmap, scale: number, flatten: boolean): ImageData
   }
 }
 
-function hasTransparency({ data }: ImageData): boolean {
+export function hasTransparency({ data }: ImageData): boolean {
   for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
   return false;
 }

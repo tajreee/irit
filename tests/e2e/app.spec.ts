@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { add, compress, download, pdf, photo, row } from './helpers';
@@ -21,6 +22,14 @@ test('nothing leaves the device and nothing is stored', async ({ page, context }
   const { name, buffer } = await download(page);
   expect(name).toBe('Smaller files.zip');
   expect(Object.keys(unzipSync(buffer)).sort()).toEqual(['four-small.pdf', 'one-small.jpg', 'three-small.webp', 'two-small.png']);
+
+  await page.getByText('Convert files').click();
+  await add(page, { name: 'five.heic', mimeType: 'image/heic', buffer: readFileSync('tests/fixtures/photo.heic') }, picture);
+  await compress(page);
+  expect((await download(page)).name).toBe('Images.pdf');
+  await page.getByText('Opens anywhere, best for photos').click();
+  await compress(page);
+  expect((await download(page)).name).toBe('five.jpg');
 
   const stored = await page.evaluate(async () => [localStorage.length, sessionStorage.length, (await indexedDB.databases()).length, (await caches.keys()).length, document.cookie]);
   expect(stored).toEqual([0, 0, 0, 0, '']);

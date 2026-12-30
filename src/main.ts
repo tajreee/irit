@@ -1,14 +1,15 @@
 import '@fontsource-variable/geist/index.css';
 import './styles.css';
-import type { FailureCode, Output, Reply, Request, Settings, ZipEntry, ZipLevel } from './compress/types';
+import type { Converted, ConvertSettings, FailureCode, ImageKind, Output, Reply, Request, Settings, ZipEntry, ZipLevel } from './compress/types';
 import type { Strength } from './compress/steps';
 import { createEditor } from './edit';
 import { readDrop, readFolder, single, type Pick } from './files';
 import { setIcon, type Icon } from './icons';
-import { count, enter, leave, morph, reveal, squeeze } from './motion';
-import { formatSize, smallName, uniquePaths, zipName } from './names';
+import { count, enter, glide, leave, morph, reveal, squeeze } from './motion';
+import { baseName, formatSize, smallName, uniquePaths, zipName } from './names';
 
-type Mode = 'compress' | 'edit' | 'zip';
+type Mode = 'compress' | 'convert' | 'edit' | 'zip';
+type Kind = 'pdf' | 'heic' | ImageKind;
 type State = 'ready' | 'waiting' | 'working' | 'done' | 'failed';
 interface Item {
   name: string;
@@ -22,6 +23,11 @@ interface Item {
   failure?: FailureCode;
   /** The settings that produced the output. */
   used?: Settings;
+  /** The converted files, and the settings they are for. */
+  made?: Converted & { key: string };
+  /** Known once the preview is drawn. */
+  pages?: number;
+  wide?: boolean;
 }
 
 const ZIP_CAP = 2 * 1024 ** 3;
@@ -31,6 +37,8 @@ const FAILURES: Record<FailureCode, string> = {
   broken: "Can't be opened. It may be damaged",
   'too-large': 'Too large for this browser to handle',
 };
+const KINDS = new Map<string | undefined, Kind>([['pdf', 'pdf'], ['jpg', 'jpg'], ['jpeg', 'jpg'], ['png', 'png'], ['webp', 'webp'], ['heic', 'heic'], ['heif', 'heic']]);
+const LABELS: Record<Kind, string> = { pdf: 'PDF', jpg: 'JPG', png: 'PNG', webp: 'WebP', heic: 'HEIC' };
 const WORDS = {
   compress: { step: 'Choose how small', best: 'Best quality', bestHint: 'Closest to the original', balanced: 'Good for email and sharing', smallest: 'Smallest file', smallestHint: 'Images look softer' },
   zip: { step: 'Name your ZIP', best: 'Fastest', bestHint: 'Done sooner, larger ZIP', balanced: 'Good for most files', smallest: 'Smallest ZIP', smallestHint: 'Takes longer' },
@@ -44,8 +52,10 @@ const folderPicker = $<HTMLInputElement>('folder-picker');
 const touch = matchMedia('(hover: none)').matches;
 
 let mode: Mode = 'compress';
-const lists: Record<Exclude<Mode, 'edit'>, Item[]> = { compress: [], zip: [] };
+const lists: Record<Exclude<Mode, 'edit'>, Item[]> = { compress: [], convert: [], zip: [] };
 let zipResult: Output | null = null;
+/** All images in one PDF. Gone as soon as the list changes. */
+let pdfResult: (Converted & { key: string }) | null = null;
 let busy = false;
 let stopped = false;
 let replacing: Item | null = null;
@@ -55,8 +65,10 @@ let replacing: Item | null = null;
 let worker: Worker | null = null;
 let abort: (() => void) | null = null;
 
-function work(request: Request, progress: (fraction: number) => void): Promise<Output> {
-  worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const newWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+
+function work<T extends Output | Converted = Output>(request: Request, progress: (fraction: number) => void): Promise<T> {
+  worker ??= newWorker();
   const current = worker;
   return new Promise((resolve, reject) => {
     abort = () => reject('stopped');
@@ -66,7 +78,7 @@ function work(request: Request, progress: (fraction: number) => void): Promise<O
     };
     current.onmessage = ({ data }: MessageEvent<Reply>) => {
       if (data.type === 'progress') progress(data.fraction);
-      else if (data.type === 'done') resolve(data.output);
+      else if (data.type === 'done') resolve(data.output as T);
       else if (data.type === 'failed') {
         // After running out of memory the engine can't be trusted, so the next file gets a fresh one.
         if (data.code === 'too-large') dropWorker();
@@ -75,6 +87,19 @@ function work(request: Request, progress: (fraction: number) => void): Promise<O
     };
     current.postMessage(request);
   });
+}
+
+/** Packs finished files in a worker of its own, so a download never disturbs files still being worked on. */
+function pack(entries: ZipEntry[]): Promise<Blob> {
+  const packer = newWorker();
+  return new Promise<Blob>((resolve, reject) => {
+    packer.onerror = reject;
+    packer.onmessage = ({ data }: MessageEvent<Reply>) => {
+      if (data.type === 'done') resolve((data.output as Output).blob);
+      else if (data.type === 'failed') reject(data.code);
+    };
+    packer.postMessage({ type: 'zip', entries, level: 0 } satisfies Request);
+  }).finally(() => packer.terminate());
 }
 
 function dropWorker() {
@@ -96,8 +121,8 @@ function drawNext() {
     artist = null;
     return;
   }
-  if (!lists.compress.includes(item) && !lists.zip.includes(item)) return drawNext();
-  artist ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  if (!Object.values(lists).some((list) => list.includes(item))) return drawNext();
+  artist ??= newWorker();
   artist.onerror = () => {
     artist?.terminate();
     artist = null;
@@ -106,6 +131,8 @@ function drawNext() {
   artist.onmessage = ({ data }: MessageEvent<Reply>) => {
     // Without a preview, for example for a locked PDF, the icon simply stays.
     if (data.type === 'preview') {
+      item.pages = data.pages;
+      item.wide = data.picture.width > data.picture.height;
       const canvas = document.createElement('canvas');
       canvas.width = data.picture.width;
       canvas.height = data.picture.height;
@@ -113,8 +140,8 @@ function drawNext() {
       const tile = item.row.querySelector('.tile')!;
       tile.classList.add('preview');
       tile.replaceChildren(canvas);
-      if (data.meta && item.state !== 'done') {
-        item.meta = data.meta;
+      if (item.state !== 'done') {
+        item.meta = data.meta ?? item.meta;
         updateRow(item);
       }
     }
@@ -142,17 +169,23 @@ function readSettings(): Settings {
   };
 }
 
+function readConvert(): ConvertSettings {
+  const data = new FormData(form);
+  return { to: data.get('to') as ConvertSettings['to'], together: data.get('pdfs') === 'one', a4: data.get('paper') === 'a4', dpi: Number(data.get('dpi')) };
+}
+
 const sameSettings = (a: Settings | undefined, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- Adding and removing ----------
 
-const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-const isImage = (file: File) => /^image\/(jpeg|png|webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+const kindOf = ({ name, type }: File) => KINDS.get(name.split('.').pop()?.toLowerCase()) ?? KINDS.get(type.split('/')[1]);
+const fits = (file: File) => kindOf(file) !== undefined && (mode === 'convert' || kindOf(file) !== 'heic');
 
 function describe({ name, isFolder, entries }: Pick): { meta: string; icon: Icon } {
   if (isFolder) return { meta: `Folder, ${plural(entries.length, 'file')}`, icon: 'folder' };
+  const icon = kindOf(entries[0].file);
   const kind = name.includes('.') ? name.split('.').pop()!.toUpperCase().slice(0, 8) : 'File';
-  return { meta: kind, icon: isPdf(entries[0].file) ? 'pdf' : isImage(entries[0].file) ? 'image' : 'text' };
+  return { meta: kind, icon: icon === 'pdf' ? 'pdf' : icon ? 'image' : 'text' };
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -163,11 +196,14 @@ function add(picks: Pick[]) {
   if (busy) return say('Wait until this finishes, then add more files.');
   const list = lists[mode];
   let skipped: string[] = [];
+  let heic = false;
   let usable = picks.filter((pick) => pick.entries.length > 0);
-  if (mode === 'compress') {
+  if (mode !== 'zip') {
     const files = usable.flatMap((pick) => pick.entries.map((entry) => entry.file));
-    skipped = files.filter((file) => !isPdf(file) && !isImage(file)).map((file) => file.name);
-    usable = files.filter((file) => isPdf(file) || isImage(file)).map(single);
+    const refused = files.filter((file) => !fits(file));
+    skipped = refused.map((file) => file.name);
+    heic = refused.length > 0 && refused.every((file) => kindOf(file) === 'heic');
+    usable = files.filter(fits).map(single);
   } else {
     let total = sum(list, (item) => item.size);
     usable = usable.filter((pick) => {
@@ -177,16 +213,21 @@ function add(picks: Pick[]) {
       return true;
     });
   }
-  say(skipped.length ? skippedMessage(skipped) : '');
+  say(skipped.length ? skippedMessage(skipped, heic) : '');
   if (!usable.length) return;
 
   const items = usable.map(createItem);
-  if (replacing && lists.compress.includes(replacing)) {
+  if (replacing && list.includes(replacing)) {
     replacing.row.replaceWith(items[0].row);
     list.splice(list.indexOf(replacing), 1, ...items);
   } else list.push(...items);
   replacing = null;
-  zipResult = mode === 'zip' ? null : zipResult;
+  if (mode === 'zip') zipResult = null;
+  if (mode === 'convert') {
+    pdfResult = null;
+    // A PDF can't become a PDF, so start with the choice that makes sense.
+    if (list.every((item) => kindOf(item.entries[0].file) === 'pdf') && readConvert().to === 'pdf') form.querySelector<HTMLInputElement>('[name=to][value=jpg]')!.checked = true;
+  }
 
   const show = () => {
     render();
@@ -197,15 +238,17 @@ function add(picks: Pick[]) {
   drawPreviews(items);
 }
 
-function skippedMessage(names: string[]) {
+function skippedMessage(names: string[], heic: boolean) {
   const which = names.length === 1 ? `"${names[0]}"` : `${names.length} files`;
+  if (heic) return `${which} skipped. Turn iPhone photos (HEIC) into JPG under "Convert files" first, then make them smaller here.`;
+  if (mode === 'convert') return `${which} skipped. Only PDF, HEIC, JPG, PNG and WebP can be converted here. For Word, Excel or PowerPoint, use "Save as PDF" in that app.`;
   return mode === 'compress'
     ? `${which} skipped. Only PDF, JPG, PNG and WebP can be made smaller here. Use "Bundle into a ZIP" for other files.`
     : `${which} skipped. A ZIP made here can hold up to 2 GB.`;
 }
 
 function createItem(pick: Pick): Item {
-  const row = ($<HTMLTemplateElement>('row').content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
+  const row = ($<HTMLTemplateElement>(mode === 'convert' ? 'convert-row' : 'row').content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
   const item: Item = {
     name: pick.name,
     ...describe(pick),
@@ -215,17 +258,24 @@ function createItem(pick: Pick): Item {
     state: 'ready',
   };
   const part = (name: string) => row.querySelector<HTMLElement>(`.${name}`)!;
+  row.querySelectorAll<HTMLElement>('[data-icon]').forEach((element) => setIcon(element, element.dataset.icon as Icon));
   setIcon(part('tile'), item.icon);
-  setIcon(part('remove'), 'x');
   part('name').textContent = item.name;
   part('name').title = item.name;
   part('remove').ariaLabel = `Remove ${item.name}`;
   part('remove').onclick = () => remove(item);
   part('act').onclick = () => {
-    if (item.state !== 'failed') return save(item.output!.blob, resultName(item));
+    if (item.state !== 'failed') return void saveFiles(filesOf(item), `${baseName(item.name)}.zip`, part('act') as HTMLButtonElement);
     replacing = item;
     picker.click();
   };
+  if (mode === 'convert') {
+    part('up').ariaLabel = `Move ${item.name} up`;
+    part('down').ariaLabel = `Move ${item.name} down`;
+    part('up').onclick = () => move(item, -1);
+    part('down').onclick = () => move(item, 1);
+    return item;
+  }
   part('try').onclick = () => {
     form.querySelector<HTMLInputElement>('[name=strength][value=smallest]')!.checked = true;
     void compress([item]);
@@ -238,6 +288,7 @@ function remove(item: Item) {
   const list = lists[mode];
   list.splice(list.indexOf(item), 1);
   if (mode === 'zip') zipResult = null;
+  if (mode === 'convert') pdfResult = null;
   if (!list.length) return morph(render);
   void leave(item.row, render);
 }
@@ -246,6 +297,7 @@ function clear() {
   if (mode === 'edit') return;
   lists[mode] = [];
   if (mode === 'zip') zipResult = null;
+  if (mode === 'convert') pdfResult = null;
   say('');
   morph(render);
 }
@@ -254,6 +306,25 @@ function clear() {
 
 async function compress(items: Item[]) {
   const settings = readSettings();
+  await eachFile(items, 'Compressing', async (item, progress, bar) => {
+    item.output = await work({ type: 'compress', file: item.entries[0].file, settings }, progress);
+    item.used = settings;
+    item.state = 'done';
+    if (item.output.meta) item.meta = item.output.meta;
+    updateRow(item);
+    squeeze(bar, item.output.blob.size / item.size);
+    count(item.row.querySelector<HTMLElement>('.now')!, item.size, item.output.blob.size, formatSize);
+  });
+  const { saved, before, after } = totals();
+  if (!stopped) {
+    if (before) squeeze($('overall'), after / before);
+    count($('total'), 0, saved, savedText);
+    announce(savedText(saved));
+  }
+}
+
+/** Works through the files one by one. A file that fails says why, and the rest go on. */
+async function eachFile(items: Item[], verb: string, job: (item: Item, progress: (fraction: number) => void, bar: HTMLElement) => Promise<void>) {
   items.forEach((item) => (item.state = 'waiting'));
   await run(async () => {
     for (const [index, item] of items.entries()) {
@@ -262,33 +333,54 @@ async function compress(items: Item[]) {
       const bar = item.row.querySelector<HTMLElement>('.bar')!;
       const progress = (fraction: number) => {
         bar.style.setProperty('--share', String(fraction));
-        setOverall((index + fraction) / items.length, `Compressing file ${index + 1} of ${items.length}`);
+        setOverall((index + fraction) / items.length, `${verb} file ${index + 1} of ${items.length}`);
       };
       progress(0);
       try {
-        item.output = await work({ type: 'compress', file: item.entries[0].file, settings }, progress);
-        item.used = settings;
-        item.state = 'done';
-        if (item.output.meta) item.meta = item.output.meta;
-        updateRow(item);
-        squeeze(bar, item.output.blob.size / item.size);
-        count(item.row.querySelector<HTMLElement>('.now')!, item.size, item.output.blob.size, formatSize);
+        await job(item, progress, bar);
       } catch (reason) {
         if (stopped) break;
-        item.output = undefined;
+        item.output = item.made = undefined;
         item.failure = reason as FailureCode;
         item.state = 'failed';
       }
     }
     // Whatever was stopped keeps its earlier result, if it had one.
-    for (const item of items) if (item.state === 'waiting' || item.state === 'working') item.state = item.output ? 'done' : 'ready';
+    for (const item of items) if (item.state === 'waiting' || item.state === 'working') item.state = item.output || item.made ? 'done' : 'ready';
   });
-  const { saved, before, after } = totals();
-  if (!stopped) {
-    if (before) squeeze($('overall'), after / before);
-    count($('total'), 0, saved, savedText);
-    announce(savedText(saved));
-  }
+}
+
+async function convert(items: Item[]) {
+  const settings = readConvert();
+  await eachFile(items, 'Converting', async (item, progress) => {
+    const made = await work<Converted>({ type: 'convert', files: [item.entries[0].file], settings }, progress);
+    item.made = { ...made, key: keyFor(item, settings) };
+    if (made.meta) item.meta = made.meta;
+    item.state = 'done';
+  });
+  if (!stopped && convertStatus().done.length) announce($('total').textContent!);
+}
+
+async function makePdf(items: Item[]) {
+  const settings = readConvert();
+  items.forEach((item) => (item.state = 'ready'));
+  let at = 0;
+  await run(async () => {
+    setOverall(0, 'Making your PDF');
+    try {
+      const made = await work<Converted>({ type: 'convert', files: items.map((item) => item.entries[0].file), settings }, (fraction) => {
+        at = Math.round(fraction * items.length);
+        setOverall(fraction, `Adding image ${at + 1} of ${items.length}`);
+      });
+      pdfResult = { ...made, key: String(settings.a4) };
+      announce(`${made.files[0].name} is ready`);
+    } catch (reason) {
+      if (stopped) return;
+      items[at].state = 'failed';
+      items[at].failure = reason as FailureCode;
+      say(`The PDF wasn't made, because "${items[at].name}" didn't work. Replace or remove it, then try again.`);
+    }
+  });
 }
 
 async function makeZip() {
@@ -340,21 +432,112 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
-async function downloadAll() {
-  if (mode === 'zip') return save(zipResult!.blob, zipName($<HTMLInputElement>('zip-name').value));
-  const done = lists.compress.filter((item) => item.output);
-  if (done.length === 1) return save(done[0].output!.blob, resultName(done[0]));
-  const names = uniquePaths(done.map(resultName));
-  const button = $<HTMLButtonElement>('download-all');
+const filesOf = (item: Item): ZipEntry[] =>
+  item.made ? item.made.files.map((file) => ({ path: file.name, file })) : [{ path: resultName(item), file: new File([item.output!.blob], resultName(item)) }];
+
+/** One file is saved as it is, several come together in a ZIP. */
+async function saveFiles(entries: ZipEntry[], zip: string, button: HTMLButtonElement) {
+  if (entries.length === 1) return save(entries[0].file, entries[0].path);
   button.disabled = true;
   try {
-    const entries = done.map((item, i) => ({ path: names[i], file: new File([item.output!.blob], names[i]) }));
-    save((await work({ type: 'zip', entries, level: 0 }, () => {})).blob, 'Smaller files.zip');
+    save(await pack(entries), zip);
   } catch {
-    say('Downloading everything at once failed. Use the Download button next to each file instead.');
+    say("The ZIP couldn't be made. This browser may be low on memory, so try fewer files at once.");
   }
   button.disabled = false;
 }
+
+async function downloadAll() {
+  if (mode === 'zip') return save(zipResult!.blob, zipName($<HTMLInputElement>('zip-name').value));
+  const status = convertStatus();
+  if (mode === 'convert' && status.together) return save(pdfResult!.files[0], pdfResult!.files[0].name);
+  const done = mode === 'convert' ? status.done : lists.compress.filter((item) => item.output);
+  const entries = done.flatMap((item) => {
+    const files = filesOf(item);
+    // The images of a PDF stay together in a folder.
+    return files.length > 1 ? files.map(({ path, file }) => ({ path: `${baseName(item.name)}/${path}`, file })) : files;
+  });
+  const paths = uniquePaths(entries.map((entry) => entry.path));
+  await saveFiles(entries.map(({ file }, i) => ({ path: paths[i], file })), mode === 'convert' ? 'Converted files.zip' : 'Smaller files.zip', $('download-all'));
+}
+
+// ---------- Converting ----------
+
+const canConvert = (item: Item, to: ConvertSettings['to']) => kindOf(item.entries[0].file) !== to;
+
+/** Results stay with the settings they were made for, so changing your mind and back loses nothing. */
+const keyFor = (item: Item, { to, a4, dpi }: ConvertSettings) => `${to} ${to === 'pdf' ? a4 : kindOf(item.entries[0].file) === 'pdf' ? dpi : ''}`;
+const resultOf = (item: Item, settings: ConvertSettings) => (item.made?.key === keyFor(item, settings) ? item.made : undefined);
+
+function convertStatus() {
+  const settings = readConvert();
+  const usable = lists.convert.filter((item) => canConvert(item, settings.to));
+  const together = settings.to === 'pdf' && settings.together;
+  if (pdfResult?.key !== String(settings.a4)) pdfResult = null;
+  return {
+    settings,
+    usable,
+    together,
+    done: usable.filter((item) => resultOf(item, settings)),
+    pending: usable.filter((item) => !resultOf(item, settings) && item.state !== 'failed'),
+  };
+}
+
+function move(item: Item, by: number) {
+  const { usable } = convertStatus();
+  const place = usable.indexOf(item) + by;
+  const list = lists.convert;
+  const [from, to] = [list.indexOf(item), list.indexOf(usable[place])];
+  [list[from], list[to]] = [list[to], list[from]];
+  pdfResult = null;
+  glide(list.map(({ row }) => row), render);
+  const [same, other] = by < 0 ? ['.up', '.down'] : ['.down', '.up'];
+  const button = item.row.querySelector<HTMLButtonElement>(same)!;
+  (button.disabled ? item.row.querySelector<HTMLButtonElement>(other)! : button).focus({ preventScroll: true });
+  announce(`${item.name} is now page ${place + 1}`);
+}
+
+function updateConvertRow(item: Item) {
+  const { settings, usable, together } = convertStatus();
+  const { to, a4 } = settings;
+  const { row, failure } = item;
+  const part = (name: string) => row.querySelector<HTMLElement>(`.${name}`)!;
+  const usual = canConvert(item, to);
+  const made = together ? undefined : resultOf(item, settings);
+  const active = item.state === 'waiting' || item.state === 'working' || (item.state === 'failed' && usual);
+  const state: State = active ? item.state : made ? 'done' : 'ready';
+  const place = usable.indexOf(item);
+  const isDocument = kindOf(item.entries[0].file) === 'pdf';
+
+  let now = `${baseName(item.name)}.${to}`;
+  let note = `${LABELS[to]} ${to === 'pdf' ? 'with one page' : 'image'}`;
+  if (state === 'waiting') [now, note] = ['Waiting', ''];
+  else if (state === 'working') [now, note] = ['Converting', ''];
+  else if (state === 'failed') [now, note] = ['Not converted', FAILURES[failure!]];
+  else if (!usual) [now, note] = to === 'pdf' ? ['Left out', 'Already a PDF. Join PDFs in Edit PDF pages'] : ['Stays as it is', `It is already a ${LABELS[to]}`];
+  else if (made) {
+    const several = made.files.length > 1;
+    if (several) now = `${made.files.length} ${LABELS[to]} images`;
+    note = [formatSize(sizeOf(made.files)), several && 'downloads as a ZIP', made.notice].filter(Boolean).join(', ');
+  } else if (together) {
+    const shape = item.wide === undefined ? 'A4' : item.wide ? 'Sideways A4, because this image is wide' : 'Upright A4';
+    [now, note] = [`Page ${place + 1}`, a4 ? shape : 'Same shape as the image'];
+  } else if (isDocument && item.pages !== 1) [now, note] = [`${item.pages ?? ''} ${LABELS[to]} images`.trim(), 'One image for each page'];
+
+  row.dataset.state = state;
+  row.classList.toggle('left-out', !usual);
+  part('meta').textContent = `${item.meta}, ${formatSize(item.size)}`;
+  part('now').textContent = now;
+  part('note').textContent = note;
+  part('act').hidden = state !== 'done' && state !== 'failed';
+  part('act').textContent = state === 'failed' ? 'Replace file' : 'Download';
+  part('act').ariaLabel = `${part('act').textContent} ${item.name}`;
+  part('up').hidden = part('down').hidden = !together || !usual || usable.length < 2 || busy || state === 'failed';
+  (part('up') as HTMLButtonElement).disabled = place === 0;
+  (part('down') as HTMLButtonElement).disabled = place === usable.length - 1;
+}
+
+const sizeOf = (files: File[]) => files.reduce((total, file) => total + file.size, 0);
 
 // ---------- Showing ----------
 
@@ -383,16 +566,19 @@ function render() {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach((element) => (element.hidden = !element.dataset.for!.split(' ').includes(mode)));
   $('step-one').textContent = mode === 'edit' ? 'Add a PDF' : 'Add files';
   picker.multiple = mode !== 'edit';
-  picker.accept = mode === 'zip' ? '' : mode === 'edit' ? '.pdf' : '.pdf,.jpg,.jpeg,.png,.webp';
+  picker.accept = mode === 'zip' ? '' : mode === 'edit' ? '.pdf' : `.pdf,.jpg,.jpeg,.png,.webp${mode === 'convert' ? ',.heic,.heif' : ''}`;
   if (mode === 'edit') return renderEditor();
   $('editor').hidden = $('signed').hidden = true;
 
   const list = lists[mode];
-  const words = WORDS[mode];
+  const words = WORDS[mode === 'zip' ? 'zip' : 'compress'];
+  const status = convertStatus();
+  const { settings, usable, together } = status;
   const { done, before, after, saved } = totals();
-  const pending = list.filter((item) => item.state === 'ready');
-  const finished = mode === 'zip' ? zipResult !== null : done.length > 0;
-  const step = !list.length ? 1 : finished && !busy && (mode === 'zip' || !pending.length) ? 3 : 2;
+  const pending = mode === 'convert' ? status.pending : list.filter((item) => item.state === 'ready');
+  const single = mode === 'zip' ? zipResult : mode === 'convert' && together ? pdfResult : null;
+  const finished = single !== null || (mode === 'compress' ? done.length > 0 : mode === 'convert' && !together && status.done.length > 0);
+  const step = !list.length ? 1 : finished && !busy && (single || !pending.length) ? 3 : 2;
 
   document.body.classList.toggle('empty', !list.length);
   document.body.classList.toggle('busy', busy);
@@ -400,7 +586,7 @@ function render() {
   document.querySelector<HTMLFieldSetElement>('.modes')!.disabled = busy;
 
   showStep(step);
-  $('step-two').textContent = words.step;
+  $('step-two').textContent = mode === 'convert' ? 'Choose a type' : words.step;
   $('best-name').textContent = words.best;
   $('best-hint').textContent = words.bestHint;
   $('balanced-hint').textContent = words.balanced;
@@ -411,8 +597,12 @@ function render() {
   $('drop').hidden = busy || !showDrop;
   const target = mode === 'zip' ? 'files or folders' : 'PDFs or images';
   $('drop-title').textContent = `${touch ? 'Add' : 'Drop'} ${list.length ? 'more ' : ''}${target}${touch ? '' : ' here'}`;
-  $('drop-hint').textContent = mode === 'zip' ? 'Everything you add ends up in one file that is easy to send.' : 'Add several at once, then choose how small they should be.';
-  $('types').textContent = mode === 'zip' ? 'Any type, up to 2 GB' : 'PDF, JPG, PNG, WebP';
+  $('drop-hint').textContent = {
+    compress: 'Add several at once, then choose how small they should be.',
+    convert: 'Turn photos into a PDF, PDF pages into images, or one image type into another.',
+    zip: 'Everything you add ends up in one file that is easy to send.',
+  }[mode];
+  $('types').textContent = { compress: 'PDF, JPG, PNG, WebP', convert: 'PDF, HEIC, JPG, PNG, WebP', zip: 'Any type, up to 2 GB' }[mode];
   $('choose-folder').hidden = mode !== 'zip' || touch;
   $('choose').textContent = 'Choose files';
   $<HTMLButtonElement>('choose').disabled = false;
@@ -421,6 +611,7 @@ function render() {
   $('stop').hidden = !busy;
   $('restart').hidden = busy;
   $('download-all').hidden = busy;
+  $('overall').hidden = mode === 'convert' && !busy;
   if (busy) {
     $('total-now').textContent = 'Keep this tab open until it finishes';
     $('total-was').textContent = '';
@@ -431,6 +622,13 @@ function render() {
     $('total-was').textContent = `${plural(fileCount(), 'file')}, ${formatSize(size)} before`;
     $('overall').style.setProperty('--share', String(Math.min(1, zipResult.blob.size / (size || 1))));
     $('download-all').textContent = 'Download ZIP';
+  } else if (mode === 'convert' && finished) {
+    const files = single ? pdfResult!.files : status.done.flatMap((item) => resultOf(item, settings)!.files);
+    const ready = plural(files.length, settings.to === 'pdf' ? 'PDF' : 'image');
+    $('total').textContent = single ? `${files[0].name} is ready` : `${ready} ${files.length === 1 ? 'is' : 'are'} ready`;
+    $('total-now').textContent = `${formatSize(sizeOf(files))}${files.length > 1 ? ' in total' : ''}`;
+    $('total-was').textContent = single ? [plural(usable.length, 'page'), pdfResult!.notice].filter(Boolean).join(', ') : `Made from ${plural(status.done.length, 'file')}`;
+    $('download-all').textContent = single ? 'Download PDF' : files.length === 1 ? 'Download' : 'Download all as ZIP';
   } else if (finished) {
     $('total').textContent = savedText(saved);
     $('total-now').textContent = `${formatSize(after)} now`;
@@ -442,13 +640,18 @@ function render() {
   $('list').hidden = !list.length;
   const size = sum(list, (item) => item.size);
   $('count').textContent = `${plural(fileCount(), 'file')}, ${formatSize(size)}${size > HEAVY ? '. Large files need time and memory' : ''}`;
+  $('order-hint').hidden = mode !== 'convert' || !together || usable.length < 2;
+  $('images-become').hidden = $('page-size').hidden = mode !== 'convert' || settings.to !== 'pdf';
+  $('page-pictures').hidden = mode !== 'convert' || settings.to === 'pdf' || !list.some((item) => item.icon === 'pdf');
+  $('outcome').hidden = mode !== 'convert' || !together || !usable.length || step === 3;
+  $('outcome').textContent = usable.length ? `You get ${usable.length === 1 ? `${baseName(usable[0].name)}.pdf` : 'Images.pdf'} with ${plural(usable.length, 'page')}.` : '';
   $('add-more').hidden = busy || showDrop;
   $('remove-all').hidden = busy || step === 3;
   list.forEach(updateRow);
   // Before the work starts, bars compare the files with the largest one.
   const largest = Math.max(1, ...list.map((item) => item.size));
   for (const { row, state, size } of list) {
-    if (state === 'ready') row.querySelector<HTMLElement>('.bar')!.style.setProperty('--share', String(size / largest));
+    if (state === 'ready' && mode !== 'convert') row.querySelector<HTMLElement>('.bar')!.style.setProperty('--share', String(size / largest));
   }
   // Putting a row back in place would restart its animations and drop keyboard focus, so only do it when the list changed.
   const rows = $('rows');
@@ -459,11 +662,14 @@ function render() {
   const go = $<HTMLButtonElement>('go');
   const again = step === 3;
   const changed = mode === 'compress' && done.some((item) => !sameSettings(item.used, readSettings()));
-  go.disabled = !list.length || busy;
+  go.disabled = !list.length || busy || (mode === 'convert' && !usable.length);
   go.classList.toggle('primary', !again || changed);
   if (!list.length) go.textContent = 'Add files to start';
   else if (busy) go.textContent = 'Working';
-  else if (mode === 'zip') go.textContent = again ? 'Make ZIP again' : 'Make ZIP';
+  else if (mode === 'convert') {
+    const several = plural(pending.length || usable.length, status.done.length ? 'new file' : 'file');
+    go.textContent = !usable.length ? 'Nothing to convert' : together ? (again ? 'Make PDF again' : usable.length > 1 ? 'Make one PDF' : 'Make PDF') : again ? 'Convert again' : `Convert ${several}`;
+  } else if (mode === 'zip') go.textContent = again ? 'Make ZIP again' : 'Make ZIP';
   else go.textContent = again ? 'Compress again' : `Compress ${plural(pending.length || list.length, done.length ? 'new file' : 'file')}`;
 }
 
@@ -494,6 +700,7 @@ function renderEditor() {
 const fileCount = () => sum(mode === 'edit' ? [] : lists[mode], (item) => item.entries.length);
 
 function updateRow(item: Item) {
+  if (lists.convert.includes(item)) return updateConvertRow(item);
   const { row, state, output, size, used } = item;
   const part = (name: string) => row.querySelector<HTMLElement>(`.${name}`)!;
   const now = output?.blob.size ?? size;
@@ -550,6 +757,10 @@ form.onsubmit = (event) => {
   event.preventDefault();
   if (busy || mode === 'edit' || !lists[mode].length) return;
   if (mode === 'zip') return void makeZip();
+  if (mode === 'convert') {
+    const { usable, pending, together } = convertStatus();
+    return void (together ? makePdf(usable) : convert(pending.length ? pending : usable));
+  }
   const pending = lists.compress.filter((item) => item.state === 'ready');
   void compress(pending.length ? pending : [...lists.compress]);
 };

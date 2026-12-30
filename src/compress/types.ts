@@ -15,6 +15,20 @@ export interface Output {
   /** Something the user should know about the result. */
   notice?: string;
 }
+export type ImageKind = 'jpg' | 'png' | 'webp';
+export interface ConvertSettings {
+  to: 'pdf' | ImageKind;
+  /** All images in one PDF, instead of one PDF each. */
+  together: boolean;
+  a4: boolean;
+  /** For pages turned into images. */
+  dpi: number;
+}
+export interface Converted {
+  files: File[];
+  meta?: string;
+  notice?: string;
+}
 export type Progress = (fraction: number) => void;
 
 export type FailureCode = 'locked' | 'broken' | 'too-large';
@@ -31,6 +45,7 @@ export interface ZipEntry {
 export type Request =
   | { type: 'compress'; file: File; settings: Settings }
   | { type: 'zip'; entries: ZipEntry[]; level: ZipLevel }
+  | { type: 'convert'; files: File[]; settings: ConvertSettings }
   | { type: 'preview'; file: File }
   | EditRequest;
 
@@ -53,6 +68,6 @@ export type EditReply = { ticket: number } & ({ value: unknown } | { code: Failu
 export type ZipLevel = 0 | 1 | 6 | 9;
 export type Reply =
   | { type: 'progress'; fraction: number }
-  | { type: 'done'; output: Output }
-  | { type: 'preview'; picture: ImageBitmap; meta?: string }
+  | { type: 'done'; output: Output | Converted }
+  | { type: 'preview'; picture: ImageBitmap; meta?: string; pages?: number }
   | { type: 'failed'; code: FailureCode };

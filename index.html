@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Make PDFs and images smaller, split PDFs, add pages, or bundle files into a ZIP, without uploading them." />
-    <title>Irit, make files smaller</title>
+    <meta name="description" content="Make PDFs and images smaller, convert between PDF, HEIC, JPG, PNG and WebP, split PDFs, or bundle files into a ZIP, without uploading them." />
+    <title>Irit, make files smaller or convert them</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <script type="module" src="/src/main.ts"></script>
   </head>
@@ -14,9 +14,10 @@
       <h1 class="wordmark">irit</h1>
       <fieldset class="segments modes">
         <legend class="hidden">What do you want to do?</legend>
-        <label><input type="radio" name="mode" value="compress" checked /><span class="long">Make files smaller</span><span class="short">Make smaller</span></label>
-        <label><input type="radio" name="mode" value="edit" /><span class="long">Edit PDF pages</span><span class="short">Edit pages</span></label>
-        <label><input type="radio" name="mode" value="zip" /><span class="long">Bundle into a ZIP</span><span class="short">Make a ZIP</span></label>
+        <label><input type="radio" name="mode" value="compress" checked /><span class="long">Make files smaller</span><span class="short">Smaller</span></label>
+        <label><input type="radio" name="mode" value="convert" /><span class="long">Convert files</span><span class="short">Convert</span></label>
+        <label><input type="radio" name="mode" value="edit" /><span class="long">Edit PDF pages</span><span class="short">Edit PDF</span></label>
+        <label><input type="radio" name="mode" value="zip" /><span class="long">Bundle into a ZIP</span><span class="short">ZIP</span></label>
       </fieldset>
       <p class="privacy"><span data-icon="lock"></span>Your files stay on this device</p>
     </header>
@@ -43,6 +44,11 @@
             <span class="before">Before</span>
             <span class="middle"></span>
             <span class="sheet after"><i></i><b>After</b><u></u><u></u><u></u></span>
+          </div>
+          <div class="art change" aria-hidden="true" data-for="convert">
+            <span class="sheet"><i></i><b>HEIC</b></span>
+            <span class="sheet"><i></i><b>PDF</b></span>
+            <span class="knob" data-icon="next"></span>
           </div>
           <div class="art pack" aria-hidden="true" data-for="zip">
             <span class="before">One ZIP</span>
@@ -71,7 +77,7 @@
 
         <section class="card list" id="list" hidden>
           <div class="list-top">
-            <h2 id="count"></h2>
+            <div><h2 id="count"></h2><p id="order-hint" hidden>Pages follow this order. Use the arrows to change it.</p></div>
             <button type="button" class="button small" id="add-more">Add more files</button>
             <button type="button" class="button small" id="remove-all">Remove all</button>
           </div>
@@ -105,6 +111,17 @@
             <li><span class="tile" data-icon="lock"></span><b>Locked PDFs can't be opened here</b><span>If a PDF asks for a password, save a copy without it first, then add the copy.</span></li>
             <li><span class="tile" data-icon="scissors"></span><b>Splitting drops links between parts</b><span>Bookmarks and links stay if their page is in the same part. The others are left out.</span></li>
             <li><span class="tile" data-icon="info"></span><b>Signed PDFs lose their signature</b><span>The new file no longer counts as signed. Keep the original as proof.</span></li>
+          </ul>
+        </section>
+        <section class="card expect" data-for="convert">
+          <h2>Good to know before you start</h2>
+          <ul>
+            <li><span class="tile" data-icon="image"></span><b>iPhone photos (HEIC) work</b><span>Live Photos keep the photo, not the video</span></li>
+            <li><span class="tile" data-icon="pdf"></span><b>PDF pages become pictures</b><span>Text on them can't be selected or searched</span></li>
+            <li><span class="tile" data-icon="info"></span><b>Converted files can be bigger</b><span>Use "Make files smaller" afterwards to shrink them</span></li>
+            <li><span class="tile" data-icon="text"></span><b>Word, Excel and PowerPoint don't work here</b><span>Use "Save as PDF" in that app, it keeps the layout</span></li>
+            <li><span class="tile" data-icon="image"></span><b>Location data is removed</b><span>The new files don't say where a photo was taken</span></li>
+            <li><span class="tile" data-icon="lock"></span><b>Locked PDFs can't be opened here</b><span>Save a copy without the password, then add the copy</span></li>
           </ul>
         </section>
         <section class="card expect" data-for="compress">
@@ -144,9 +161,39 @@
         <section class="safe" id="edit-note"></section>
       </aside>
 
-      <form class="settings" id="settings" data-for="compress zip">
+      <form class="settings" id="settings" data-for="compress convert zip">
         <div class="card">
-          <fieldset class="choices">
+          <fieldset class="choices" data-for="convert">
+            <legend>Convert to</legend>
+            <label><input type="radio" name="to" value="pdf" checked /><span><b>PDF</b><small>One file, easy to send or print</small></span></label>
+            <label><input type="radio" name="to" value="jpg" /><span><b>JPG</b><small>Opens anywhere, best for photos</small></span></label>
+            <label><input type="radio" name="to" value="png" /><span><b>PNG</b><small>Sharp text, but bigger files</small></span></label>
+            <label><input type="radio" name="to" value="webp" /><span><b>WebP</b><small>Small files for websites</small></span></label>
+          </fieldset>
+          <fieldset id="images-become" data-for="convert">
+            <legend>Images become</legend>
+            <div class="segments">
+              <label><input type="radio" name="pdfs" value="one" checked />One PDF</label>
+              <label><input type="radio" name="pdfs" value="each" />Separate PDFs</label>
+            </div>
+          </fieldset>
+          <fieldset id="page-size" data-for="convert">
+            <legend>Page size</legend>
+            <div class="segments">
+              <label><input type="radio" name="paper" value="a4" checked />A4</label>
+              <label><input type="radio" name="paper" value="image" />Same as image</label>
+            </div>
+          </fieldset>
+          <fieldset id="page-pictures" data-for="convert">
+            <legend>Pictures of PDF pages</legend>
+            <div class="segments">
+              <label><input type="radio" name="dpi" value="150" checked />For screens</label>
+              <label><input type="radio" name="dpi" value="300" />For printing</label>
+            </div>
+            <p>For printing is sharper, with bigger files.</p>
+          </fieldset>
+
+          <fieldset class="choices" data-for="compress zip">
             <legend>How small?</legend>
             <label><input type="radio" name="strength" value="best" /><span><b id="best-name"></b><small id="best-hint"></small></span></label>
             <label><input type="radio" name="strength" value="balanced" checked /><span><b>Balanced</b><small id="balanced-hint"></small></span></label>
@@ -183,6 +230,7 @@
           </div>
         </div>
         <button type="submit" class="button primary big" id="go"></button>
+        <p class="outcome" id="outcome" data-for="convert"></p>
         <section class="safe">
           <h2><span data-icon="lock"></span>Nothing is uploaded</h2>
           <p>This page opens your files on this device. Close the tab and they are gone.</p>
@@ -240,6 +288,21 @@
       <p class="end" hidden>This is the last page</p>
       <span class="label"></span>
       <button type="button" class="button small take-out"></button>
+    </template>
+
+    <template id="convert-row">
+      <li class="row turns">
+        <span class="tile"></span>
+        <div class="names"><b class="name"></b><span class="meta"></span></div>
+        <span class="arrow" data-icon="next"></span>
+        <div class="becomes"><b class="now"></b><span class="note"></span><div class="bar"><i></i></div></div>
+        <div class="actions">
+          <button type="button" class="button small up" data-icon="up"></button>
+          <button type="button" class="button small down" data-icon="down"></button>
+          <button type="button" class="button small act"></button>
+          <button type="button" class="remove" data-icon="x"></button>
+        </div>
+      </li>
     </template>
 
     <template id="row">

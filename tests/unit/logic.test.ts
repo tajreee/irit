@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { fit } from '../../src/compress/steps';
 import { isAnimated, sniff } from '../../src/compress/image';
-import { formatSize, smallName, uniquePaths, zipName } from '../../src/names';
+import { isHeic } from '../../src/compress/heic';
+import { pageFor } from '../../src/compress/paper';
+import { baseName, formatSize, smallName, uniquePaths, zipName } from '../../src/names';
 
 // Step 0 gives 1000 bytes, step 9 gives 100.
 const run = (seen: number[] = []) => async (step: number) => (seen.push(step), { size: 1000 - step * 100, step });
@@ -35,6 +37,21 @@ test('result names keep the original ending and never match the original', () =>
 test('repeated paths get numbers, ignoring case and folders with dots', () => {
   expect(uniquePaths(['a.txt', 'A.txt', 'a (2).txt', 'b/a.txt'])).toEqual(['a.txt', 'A (2).txt', 'a (2) (2).txt', 'b/a.txt']);
   expect(uniquePaths(['v1.0/read', 'v1.0/read', '.env', '.env'])).toEqual(['v1.0/read', 'v1.0/read (2)', '.env', '.env (2)']);
+});
+
+test('only the ending is taken off a name', () => {
+  expect(['IMG_1.heic', 'v1.2 plan.pdf', 'noending', '.env'].map(baseName)).toEqual(['IMG_1', 'v1.2 plan', 'noending', '.env']);
+});
+
+test('pages turn with the image, or take its shape', () => {
+  const sizes = (width: number, height: number, a4: boolean) => Object.values(pageFor({ width, height }, a4)).map(Math.round);
+  expect([sizes(400, 300, true), sizes(300, 400, true), sizes(300, 300, true)]).toEqual([[842, 595], [595, 842], [595, 842]]);
+  expect([sizes(4000, 1000, false), sizes(100, 200, false)]).toEqual([[842, 210], [421, 842]]);
+});
+
+test('iPhone photos are known by their first bytes', () => {
+  const bytes = (text: string) => new TextEncoder().encode(`....${text}....`);
+  expect(['ftypheic', 'ftypmif1', 'ftypavif', 'ftypmp42', ''].map((text) => isHeic(bytes(text)))).toEqual([true, true, false, false, false]);
 });
 
 test('ZIP names are safe for Windows', () => {

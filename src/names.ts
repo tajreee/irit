@@ -6,13 +6,14 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
+export const baseName = (name: string) => name.replace(/(?<=.)\.[^.]*$/, '');
+
 /** "scan.pdf" becomes "scan-small.pdf", so the original is never overwritten by accident. */
 export function smallName(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
-  const base = dot > 0 ? name.slice(0, dot) : name;
   const original = dot > 0 ? name.slice(dot + 1) : '';
   const same = original.toLowerCase() === extension || (extension === 'jpg' && /^jpe?g$/i.test(original));
-  return `${base}-small.${same ? original : extension}`;
+  return `${baseName(name)}-small.${same ? original : extension}`;
 }
 
 /** Gives repeated paths a number: "a.txt", "a (2).txt". Compared without case, as Windows does. */

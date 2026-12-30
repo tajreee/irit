@@ -2,7 +2,7 @@
 
 [![Test and deploy](https://github.com/tajreee/irit/actions/workflows/ci.yml/badge.svg)](https://github.com/tajreee/irit/actions/workflows/ci.yml)
 
-Makes PDFs and images smaller, splits PDFs, adds or removes their pages, and bundles files into a ZIP. Everything runs inside your browser: the server only hands out the page, so your files are never uploaded or stored.
+Makes PDFs and images smaller, converts between PDF, HEIC, JPG, PNG and WebP, splits PDFs, adds or removes their pages, and bundles files into a ZIP. Everything runs inside your browser: the server only hands out the page, so your files are never uploaded or stored.
 
 *Irit* is Indonesian for thrifty.
 

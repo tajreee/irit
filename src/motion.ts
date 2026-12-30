@@ -29,10 +29,18 @@ export async function leave(element: HTMLElement, removed: () => void) {
   element.inert = true;
   await element.animate({ opacity: [1, 0], transform: ['none', 'translateX(16px)'] }, { duration: 160, easing: EASE }).finished;
   const others = [...(element.parentElement?.children ?? [])].filter((row) => row !== element);
-  const before = others.map((row) => row.getBoundingClientRect());
-  element.remove();
-  removed();
-  others.forEach((row, i) => {
+  glide(others, () => {
+    element.remove();
+    removed();
+  });
+}
+
+/** Lets rows slide from their old place to their new one. */
+export function glide(rows: Element[], update: () => void) {
+  const before = rows.map((row) => row.getBoundingClientRect());
+  update();
+  if (calm.matches) return;
+  rows.forEach((row, i) => {
     const now = row.getBoundingClientRect();
     const [x, y] = [before[i].left - now.left, before[i].top - now.top];
     if ((x || y) && row.isConnected) row.animate({ transform: [`translate(${x}px, ${y}px)`, 'none'] }, { duration: 260, easing: EASE });

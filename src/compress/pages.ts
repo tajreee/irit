@@ -29,8 +29,6 @@ export async function openPdf(id: number, file: File): Promise<{ sizes: PageSize
 /** Makes a one-page PDF: empty, or with a picture fitted in the middle. */
 export async function newPage(id: number, { width, height }: PageSize, file?: File) {
   const doc = new mupdf.PDFDocument();
-  let resources = {};
-  let content = '';
   if (file) {
     // Drawn once, so it is upright and carries no camera data such as location.
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
@@ -40,15 +38,21 @@ export async function newPage(id: number, { width, height }: PageSize, file?: Fi
     const context = canvas.getContext('2d');
     if (!context) throw new Failure('too-large');
     context.drawImage(bitmap, 0, 0);
-    const scale = Math.min(width / bitmap.width, height / bitmap.height);
-    const [w, h] = [bitmap.width * scale, bitmap.height * scale];
     bitmap.close();
     const picture = await canvas.convertToBlob(file.type === 'image/jpeg' ? { type: 'image/jpeg', quality: 0.92 } : { type: 'image/png' });
-    resources = { XObject: { Picture: doc.addImage(new mupdf.Image(await picture.arrayBuffer())) } };
-    content = `q ${w} 0 0 ${h} ${(width - w) / 2} ${(height - h) / 2} cm /Picture Do Q`;
-  }
-  doc.insertPage(-1, doc.addPage([0, 0, width, height], 0, resources, content));
+    addPicture(doc, await picture.arrayBuffer(), { width, height });
+  } else doc.insertPage(-1, doc.addPage([0, 0, width, height], 0, {}, ''));
   sources.set(id, doc);
+}
+
+/** Adds a page with the picture fitted in the middle, never cropped. */
+export function addPicture(doc: mupdf.PDFDocument, picture: ArrayBuffer, { width, height }: PageSize) {
+  const image = new mupdf.Image(picture);
+  const scale = Math.min(width / image.getWidth(), height / image.getHeight());
+  const [w, h] = [image.getWidth() * scale, image.getHeight() * scale];
+  const content = `q ${w} 0 0 ${h} ${(width - w) / 2} ${(height - h) / 2} cm /Picture Do Q`;
+  doc.insertPage(-1, doc.addPage([0, 0, width, height], 0, { XObject: { Picture: doc.addImage(image) } }, content));
+  image.destroy();
 }
 
 export async function drawPage({ source, index }: PageRef, height: number): Promise<ImageBitmap> {

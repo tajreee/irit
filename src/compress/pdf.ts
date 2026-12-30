@@ -44,7 +44,7 @@ export async function compressPdf(file: File, { strength, limit }: Settings, pro
 export const describePages = (pages: number) => `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`;
 
 /** Draws the first page at the given height. */
-export async function previewPdf(file: File, height: number): Promise<{ picture: ImageBitmap; meta: string }> {
+export async function previewPdf(file: File, height: number): Promise<{ picture: ImageBitmap; meta: string; pages: number }> {
   const doc = open(new Uint8Array(await file.arrayBuffer()));
   try {
     const page = doc.loadPage(0);
@@ -54,7 +54,7 @@ export async function previewPdf(file: File, height: number): Promise<{ picture:
     const picture = await createImageBitmap(toImageData(pixmap)!);
     pixmap.destroy();
     page.destroy();
-    return { picture, meta: describePages(doc.countPages()) };
+    return { picture, meta: describePages(doc.countPages()), pages: doc.countPages() };
   } finally {
     doc.destroy();
   }
